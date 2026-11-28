@@ -39,8 +39,30 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   tables created via the raw SQL Editor don't get these automatically).
 - `0003_wo_number_sequence.sql` — auto-generates human-friendly work order numbers
   (`WO-2026-00001`) on insert.
+- `0004_admin_and_profiles.sql` — adds an `email` column to `profiles`, a trigger that
+  auto-creates a profile row whenever an admin adds a user in Supabase Dashboard →
+  Authentication → Users (default role `machine_operator`), and an RLS policy letting
+  managers edit any profile's role/department/active-status (not just their own).
 
 Run them in order, once each, in the Supabase SQL Editor.
+
+## User management
+
+There's no self-service sign-up. To add someone:
+
+1. Supabase Dashboard → Authentication → Users → **Add user** (email + password).
+2. They now appear automatically in the app's **Admin · Users** page (visible to
+   `super_admin` / `management` roles) with a default role of "machine operator".
+3. From Admin · Users, set their real role and department. Role controls what they can do:
+   - `super_admin` / `management` — full access, including Admin · Users.
+   - `maintenance_manager` / `maintenance_supervisor` — can add/edit assets, assign work
+     orders, cancel work orders.
+   - Everyone else — can report breakdowns and work their own assigned work orders, but
+     can't edit assets or see Admin · Users.
+   - Uncheck "Active" to disable someone's access immediately without deleting their account.
+
+Sessions auto-sign-out after 20 minutes of inactivity (mouse/keyboard/scroll/touch all reset
+the timer).
 
 ## Local development
 
@@ -70,3 +92,17 @@ npm run deploy
   makes MTTR/MTTA/MTTD/MTBF/Availability computable without guessing.
 - **PM Plans** — calendar, meter, or production-cycle triggered preventive maintenance.
 - **Spare Parts / Vendors** — inventory with reorder levels.
+
+## App features
+
+- **Dashboard** — KPI tiles (open WOs, assets down, avg MTTR/MTTA/MTTD) plus doughnut charts
+  (work orders by status, assets by status) built with Chart.js, and a recent-work-orders list.
+- **Assets** — list, add, and edit (edit/add restricted to manager roles and above via both
+  UI and Supabase RLS).
+- **Work Orders** — list, report a breakdown, and a detail page per work order with the full
+  timestamp chain as a visual timeline and one-click actions to advance it: Acknowledge →
+  Arrived On-Site → Start Repair → Complete Repair → Verify → Production Restarted → Close,
+  plus Hold/Resume and Cancel (managers only), technician assignment, and cost/root-cause
+  entry. Every transition is written to `work_order_status_log` for an audit trail.
+- **Admin · Users** — manager-only page to set a user's role, department, and active status.
+- **Auto-logout** — signs out automatically after 20 minutes of no mouse/keyboard/scroll activity.

@@ -8,6 +8,7 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden}
@@ -54,20 +55,26 @@ nav#sidebar{flex:1;overflow-y:auto;padding:8px 0}
 .sb-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 14px;border:0;border-left:3px solid transparent;background:transparent;color:var(--sb-t);font-size:13px;text-align:left}
 .sb-item:hover{background:var(--sb-h);color:var(--sb-ta)}
 .sb-item.active{background:var(--sb-act);color:var(--sb-ta);border-left-color:var(--sb-bar);font-weight:500}
+.sb-sep{height:1px;background:rgba(255,255,255,.06);margin:8px 14px}
 .sb-foot{padding:12px 14px;border-top:1px solid rgba(255,255,255,.06)}
 .sb-foot .who{color:var(--sb-ta);font-size:12.5px;font-weight:600}
-.sb-foot .role{color:var(--sb-sec);font-size:11px;margin-bottom:8px}
+.sb-foot .role{color:var(--sb-sec);font-size:11px;margin-bottom:8px;text-transform:capitalize}
 .sb-foot button{width:100%;padding:7px;border:1px solid rgba(255,255,255,.15);border-radius:6px;background:transparent;color:var(--sb-ta);font-size:12px}
 .sb-foot button:hover{background:rgba(255,255,255,.08)}
 #main{flex:1;display:flex;flex-direction:column;min-width:0;height:100vh}
 #topbar{height:52px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 20px;justify-content:space-between}
 #topbar h1{font-size:16px;font-weight:700}
+#idleNote{font-size:11px;color:var(--muted)}
 #content{flex:1;overflow-y:auto;padding:22px}
 .kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:22px}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--sh)}
 .kpi .kl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
 .kpi .kv{font-size:24px;font-weight:700}
 .kpi .ku{font-size:11px;color:var(--muted)}
+.chart-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:22px}
+.chart-box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:16px}
+.chart-box h4{font-size:13px;margin-bottom:10px;color:var(--text)}
+.chart-box .cwrap{position:relative;height:220px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:18px}
 .panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
 .panel .ph h3{font-size:14px;font-weight:700}
@@ -76,26 +83,44 @@ table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line)}
 td{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
 tr:last-child td{border-bottom:none}
-tr:hover td{background:var(--panel2)}
+tr.rowlink:hover td{background:var(--panel2);cursor:pointer}
 .btn{padding:8px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:13px;font-weight:600}
 .btn:hover{filter:brightness(1.08)}
 .btn.sec{background:#fff;color:var(--accent)}
+.btn.sm{padding:5px 11px;font-size:12px}
+.btn.warn{background:var(--amber);border-color:var(--amber)}
+.btn.danger{background:var(--danger);border-color:var(--danger)}
+.btn[disabled]{opacity:.45;cursor:not-allowed}
 .badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600}
-.b-open,.b-operational{background:#e5f5ec;color:var(--green)}
-.b-assigned,.b-under_maintenance{background:#fff3da;color:var(--amber)}
+.b-open,.b-operational,.b-true{background:#e5f5ec;color:var(--green)}
+.b-assigned,.b-under_maintenance,.b-on_hold{background:#fff3da;color:var(--amber)}
 .b-in_progress{background:#e3f2fd;color:var(--blue)}
-.b-down,.b-critical{background:#fde8e8;color:var(--danger)}
-.b-completed,.b-closed,.b-low{background:#eee;color:var(--muted)}
+.b-down,.b-critical,.b-cancelled,.b-false{background:#fde8e8;color:var(--danger)}
+.b-completed,.b-closed,.b-low,.b-decommissioned{background:#eee;color:var(--muted)}
 .b-medium{background:#fff3da;color:var(--amber)}
 .b-high{background:#ffe3d6;color:#c9602b}
-form.card{padding:18px;max-width:640px}
+form.card{padding:18px;max-width:680px}
 .frow{margin-bottom:14px}
 .frow label{display:block;font-size:12.5px;font-weight:600;color:#33404d;margin-bottom:5px}
 .frow input,.frow select,.frow textarea{width:100%;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px}
 .frow input:focus,.frow select:focus,.frow textarea:focus{outline:none;border-color:var(--accent)}
 .frow2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.frow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
 .ferr{color:var(--danger);font-size:12.5px;margin:10px 0}
 .empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+.wo-detail{padding:18px;max-width:900px}
+.wo-detail h2{font-size:17px;margin-bottom:2px}
+.wo-detail .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+.timeline{list-style:none;margin:18px 0}
+.timeline li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
+.timeline li .tlabel{flex:0 0 190px;color:var(--muted)}
+.timeline li .tval{font-weight:600}
+.timeline li.done .tdot{background:var(--green)}
+.timeline li .tdot{width:9px;height:9px;border-radius:50%;background:#ccc;flex-shrink:0}
+.actionbar{display:flex;gap:8px;flex-wrap:wrap;margin:16px 0}
+.costgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
+.userrow select{padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px}
+.toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
 </style>
 </head>
 <body>
@@ -132,7 +157,7 @@ form.card{padding:18px;max-width:640px}
     </div>
   </div>
   <div id="main">
-    <div id="topbar"><h1 id="pageTitle">Dashboard</h1></div>
+    <div id="topbar"><h1 id="pageTitle">Dashboard</h1><div id="idleNote"></div></div>
     <div id="content"></div>
   </div>
 </div>
@@ -143,11 +168,38 @@ const SUPABASE_ANON_KEY = "sb_publishable_KwmS4bZFygOD89tXuFSzkA_fG2xVyii";
 let sb = null, session = null, profile = null;
 let route = "dashboard";
 let assetsCache = [];
+let dashCharts = {};
+let currentWoId = null, currentAssetId = null;
+
+/* ── Role-based access ─────────────────────────────────────────── */
+const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
+const ADMIN_ROLES = ["super_admin","management"];
+function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
+function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
+
+/* ── Auto-logout after inactivity ──────────────────────────────── */
+const IDLE_LIMIT_MS = 20 * 60 * 1000; // 20 minutes
+let lastActivity = Date.now();
+["mousemove","mousedown","keydown","scroll","touchstart"].forEach(evt=>{
+  document.addEventListener(evt, ()=>{ lastActivity = Date.now(); }, {passive:true});
+});
+setInterval(()=>{
+  if(!session) return;
+  const idleMs = Date.now() - lastActivity;
+  if(idleMs > IDLE_LIMIT_MS){
+    doLogout(true);
+  } else if(idleMs > IDLE_LIMIT_MS - 60000){
+    document.getElementById("idleNote").textContent = "Signing out soon due to inactivity…";
+  } else {
+    document.getElementById("idleNote").textContent = "";
+  }
+}, 15000);
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString(); }catch(e){ return s; } }
-function fmtHours(h){ if(h==null) return "—"; return Number(h).toFixed(1)+"h"; }
+function fmtMoney(n){ if(n==null) return "—"; return Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
+function nowIso(){ return new Date().toISOString(); }
 
 function initSupabase(){
   try{ sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); }catch(e){ sb=null; }
@@ -166,17 +218,26 @@ async function doLogin(){
   await afterLogin(data.session);
 }
 
-async function doLogout(){
+async function doLogout(idle){
   await sb.auth.signOut();
   session = null; profile = null;
   document.getElementById("app").classList.remove("show");
   document.getElementById("login").style.display = "flex";
+  document.getElementById("li_err").textContent = idle ? "Signed out automatically due to inactivity." : "";
+  document.getElementById("li_pass").value = "";
 }
 
 async function afterLogin(s){
   session = s;
+  lastActivity = Date.now();
   const { data: prof, error } = await sb.from("profiles").select("*").eq("id", s.user.id).single();
   if(!error) profile = prof;
+  if(profile && profile.is_active === false){
+    document.getElementById("li_err").textContent = "Your account has been disabled. Contact your administrator.";
+    await sb.auth.signOut();
+    session = null; profile = null;
+    return;
+  }
   document.getElementById("login").style.display = "none";
   document.getElementById("app").classList.add("show");
   document.getElementById("sb_who").textContent = profile ? profile.full_name : s.user.email;
@@ -185,36 +246,48 @@ async function afterLogin(s){
   navigate("dashboard");
 }
 
-const NAV = [
-  {id:"dashboard", label:"Dashboard"},
-  {id:"assets", label:"Assets"},
-  {id:"work-orders", label:"Work Orders"},
-];
+function NAV(){
+  const n = [
+    {id:"dashboard", label:"Dashboard"},
+    {id:"assets", label:"Assets"},
+    {id:"work-orders", label:"Work Orders"},
+  ];
+  if(isAdmin()) n.push({id:"admin-users", label:"Admin · Users"});
+  return n;
+}
 
 function renderSidebar(){
-  document.getElementById("sidebar").innerHTML = NAV.map(n =>
+  document.getElementById("sidebar").innerHTML = NAV().map(n =>
     `<button class="sb-item ${route===n.id?'active':''}" onclick="navigate('${n.id}')">${esc(n.label)}</button>`
   ).join("");
 }
 
-function navigate(r){
+function navigate(r, param){
   route = r;
+  if(r==="wo-detail") currentWoId = param;
+  if(r==="assets-edit") currentAssetId = param;
   renderSidebar();
-  const page = NAV.find(n=>n.id===r);
-  document.getElementById("pageTitle").textContent = page ? page.label : "";
+  const page = NAV().find(n=>n.id===r);
+  document.getElementById("pageTitle").textContent = page ? page.label :
+    (r==="assets-new" ? "Add Asset" : r==="assets-edit" ? "Edit Asset" : r==="work-orders-new" ? "Report Breakdown" : r==="wo-detail" ? "Work Order" : "");
   if(r==="dashboard") renderDashboard();
   else if(r==="assets") renderAssets();
   else if(r==="assets-new") renderAddAsset();
+  else if(r==="assets-edit") renderEditAsset();
   else if(r==="work-orders") renderWorkOrders();
   else if(r==="work-orders-new") renderReportBreakdown();
+  else if(r==="wo-detail") renderWoDetail();
+  else if(r==="admin-users") renderAdminUsers();
 }
 
+/* ── Dashboard ──────────────────────────────────────────────────── */
 async function renderDashboard(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: openWOs }, { data: kpis }, { data: assets }] = await Promise.all([
+  const [{ data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs }] = await Promise.all([
     sb.from("work_orders").select("id,status").in("status",["open","assigned","in_progress","on_hold"]),
     sb.from("v_work_order_kpis").select("*"),
-    sb.from("assets").select("id,status"),
+    sb.from("assets").select("id,status,criticality"),
+    sb.from("work_orders").select("status,work_type"),
   ]);
   const breakdowns = (openWOs||[]).length;
   const downAssets = (assets||[]).filter(a=>a.status==="down").length;
@@ -232,11 +305,19 @@ async function renderDashboard(){
       <div class="kpi"><div class="kl">Avg MTTA</div><div class="kv">${avgMtta==null?"—":avgMtta.toFixed(0)+"m"}</div></div>
       <div class="kpi"><div class="kl">Avg MTTD</div><div class="kv">${avgMttd==null?"—":avgMttd.toFixed(0)+"m"}</div></div>
     </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>Work Orders by Status</h4><div class="cwrap"><canvas id="chWoStatus"></canvas></div></div>
+      <div class="chart-box"><h4>Assets by Status</h4><div class="cwrap"><canvas id="chAssetStatus"></canvas></div></div>
+    </div>
     <div class="panel">
       <div class="ph"><h3>Recent Work Orders</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
       <div class="pb" id="recentWoBox"></div>
     </div>`;
-  const { data: recent } = await sb.from("work_orders").select("wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
+
+  drawPie("chWoStatus", countBy(allWOs||[], "status"));
+  drawPie("chAssetStatus", countBy(assets||[], "status"));
+
+  const { data: recent } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
   document.getElementById("recentWoBox").innerHTML = woTable(recent||[]);
 }
 function avgOf(rows, key){
@@ -244,68 +325,103 @@ function avgOf(rows, key){
   if(!vals.length) return null;
   return vals.reduce((a,b)=>a+Number(b),0)/vals.length;
 }
+function countBy(rows, key){
+  const m = {};
+  rows.forEach(r=>{ const k = r[key]||"unknown"; m[k]=(m[k]||0)+1; });
+  return m;
+}
+const CHART_COLORS = ["#2fa8c9","#1f9d5b","#d69b18","#e5484d","#7a8aa3","#9b59b6","#34495e"];
+function drawPie(canvasId, counts){
+  const ctx = document.getElementById(canvasId);
+  if(!ctx) return;
+  if(dashCharts[canvasId]) dashCharts[canvasId].destroy();
+  const labels = Object.keys(counts).map(k=>k.replace(/_/g," "));
+  const data = Object.values(counts);
+  if(!data.length){ ctx.parentElement.innerHTML = `<div class="empty">No data yet.</div>`; return; }
+  dashCharts[canvasId] = new Chart(ctx, {
+    type: "doughnut",
+    data: { labels, datasets: [{ data, backgroundColor: CHART_COLORS }] },
+    options: { responsive:true, maintainAspectRatio:false, plugins:{ legend:{ position:"bottom", labels:{boxWidth:11,font:{size:11}} } } }
+  });
+}
 
 function woTable(rows){
   if(!rows.length) return `<div class="empty">No work orders yet.</div>`;
   return `<table><thead><tr><th>WO #</th><th>Asset</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Created</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr><td>${esc(r.wo_number)}</td><td>${esc(r.assets?.name||"—")}</td><td>${esc(r.title)}</td><td>${esc(r.work_type)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td>${fmtDt(r.created_at)}</td></tr>`).join("")}
+    ${rows.map(r=>`<tr class="rowlink" onclick="navigate('wo-detail','${r.id}')"><td>${esc(r.wo_number)}</td><td>${esc(r.assets?.name||"—")}</td><td>${esc(r.title)}</td><td>${esc(r.work_type)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td>${fmtDt(r.created_at)}</td></tr>`).join("")}
   </tbody></table>`;
 }
 
+/* ── Assets ─────────────────────────────────────────────────────── */
 async function renderAssets(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const { data, error } = await sb.from("assets").select("*").order("asset_code");
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   assetsCache = data||[];
+  const canEdit = isManager();
   document.getElementById("content").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Assets (${assetsCache.length})</h3><button class="btn" onclick="navigate('assets-new')">+ Add Asset</button></div>
       <div class="pb">
-        ${assetsCache.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Department</th><th>Line</th><th>Criticality</th><th>Status</th></tr></thead><tbody>
-          ${assetsCache.map(a=>`<tr><td>${esc(a.asset_code)}</td><td>${esc(a.name)}</td><td>${esc(a.category||"—")}</td><td>${esc(a.department||"—")}</td><td>${esc(a.production_line||"—")}</td><td>${badge(a.criticality)}</td><td>${badge(a.status)}</td></tr>`).join("")}
+        ${assetsCache.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Department</th><th>Line</th><th>Criticality</th><th>Status</th>${canEdit?'<th></th>':''}</tr></thead><tbody>
+          ${assetsCache.map(a=>`<tr><td>${esc(a.asset_code)}</td><td>${esc(a.name)}</td><td>${esc(a.category||"—")}</td><td>${esc(a.department||"—")}</td><td>${esc(a.production_line||"—")}</td><td>${badge(a.criticality)}</td><td>${badge(a.status)}</td>${canEdit?`<td><button class="btn sec sm" onclick="navigate('assets-edit','${a.id}')">Edit</button></td>`:''}</tr>`).join("")}
         </tbody></table>` : `<div class="empty">No assets yet.</div>`}
       </div>
     </div>`;
 }
 
-function renderAddAsset(){
-  document.getElementById("content").innerHTML = `
-    <form class="panel card" onsubmit="submitAddAsset(event)">
-      <div class="ph"><h3>Add Asset</h3></div>
+function assetForm(a, submitFn, title, cancelRoute){
+  a = a || {};
+  return `
+    <form class="panel card" onsubmit="${submitFn}(event)">
+      <div class="ph"><h3>${esc(title)}</h3></div>
       <div class="pb" style="padding:18px">
         <div class="frow2">
-          <div class="frow"><label>Asset Code *</label><input id="a_code" required placeholder="e.g. FUR-01"></div>
-          <div class="frow"><label>Name *</label><input id="a_name" required placeholder="e.g. Tempering Furnace 1"></div>
+          <div class="frow"><label>Asset Code *</label><input id="a_code" required value="${esc(a.asset_code||"")}" placeholder="e.g. FUR-01"></div>
+          <div class="frow"><label>Name *</label><input id="a_name" required value="${esc(a.name||"")}" placeholder="e.g. Tempering Furnace 1"></div>
         </div>
         <div class="frow2">
-          <div class="frow"><label>Category</label><input id="a_category" placeholder="e.g. Tempering Furnace"></div>
-          <div class="frow"><label>Manufacturer</label><input id="a_manufacturer"></div>
+          <div class="frow"><label>Category</label><input id="a_category" value="${esc(a.category||"")}" placeholder="e.g. Tempering Furnace"></div>
+          <div class="frow"><label>Manufacturer</label><input id="a_manufacturer" value="${esc(a.manufacturer||"")}"></div>
         </div>
         <div class="frow2">
-          <div class="frow"><label>Model</label><input id="a_model"></div>
-          <div class="frow"><label>Department</label><input id="a_department"></div>
+          <div class="frow"><label>Model</label><input id="a_model" value="${esc(a.model||"")}"></div>
+          <div class="frow"><label>Department</label><input id="a_department" value="${esc(a.department||"")}"></div>
         </div>
         <div class="frow2">
-          <div class="frow"><label>Production Line</label><input id="a_line"></div>
+          <div class="frow"><label>Production Line</label><input id="a_line" value="${esc(a.production_line||"")}"></div>
           <div class="frow"><label>Criticality</label>
-            <select id="a_crit"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+            <select id="a_crit">
+              ${["low","medium","high","critical"].map(v=>`<option value="${v}" ${a.criticality===v?"selected":""}>${v[0].toUpperCase()+v.slice(1)}</option>`).join("")}
+            </select>
           </div>
         </div>
         <div class="frow"><label>Status</label>
-          <select id="a_status"><option value="operational" selected>Operational</option><option value="down">Down</option><option value="under_maintenance">Under Maintenance</option><option value="decommissioned">Decommissioned</option></select>
+          <select id="a_status">
+            ${["operational","down","under_maintenance","decommissioned"].map(v=>`<option value="${v}" ${a.status===v?"selected":""}>${v.replace(/_/g," ")}</option>`).join("")}
+          </select>
         </div>
         <div class="ferr" id="a_err"></div>
         <button class="btn" type="submit">Save Asset</button>
-        <button class="btn sec" type="button" onclick="navigate('assets')" style="margin-left:8px">Cancel</button>
+        <button class="btn sec" type="button" onclick="navigate('${cancelRoute}')" style="margin-left:8px">Cancel</button>
       </div>
     </form>`;
 }
 
-async function submitAddAsset(e){
-  e.preventDefault();
-  const errEl = document.getElementById("a_err");
-  errEl.textContent = "";
-  const payload = {
+function renderAddAsset(){
+  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to add assets.</div>`; return; }
+  document.getElementById("content").innerHTML = assetForm(null, "submitAddAsset", "Add Asset", "assets");
+}
+
+function renderEditAsset(){
+  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to edit assets.</div>`; return; }
+  const a = assetsCache.find(x=>x.id===currentAssetId);
+  if(!a){ navigate("assets"); return; }
+  document.getElementById("content").innerHTML = assetForm(a, "submitEditAsset", "Edit Asset — "+a.asset_code, "assets");
+}
+
+function readAssetForm(){
+  return {
     asset_code: document.getElementById("a_code").value.trim(),
     name: document.getElementById("a_name").value.trim(),
     category: document.getElementById("a_category").value.trim()||null,
@@ -316,14 +432,30 @@ async function submitAddAsset(e){
     criticality: document.getElementById("a_crit").value,
     status: document.getElementById("a_status").value,
   };
-  const { error } = await sb.from("assets").insert(payload);
+}
+
+async function submitAddAsset(e){
+  e.preventDefault();
+  const errEl = document.getElementById("a_err");
+  errEl.textContent = "";
+  const { error } = await sb.from("assets").insert(readAssetForm());
   if(error){ errEl.textContent = error.message; return; }
   navigate("assets");
 }
 
+async function submitEditAsset(e){
+  e.preventDefault();
+  const errEl = document.getElementById("a_err");
+  errEl.textContent = "";
+  const { error } = await sb.from("assets").update(readAssetForm()).eq("id", currentAssetId);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("assets");
+}
+
+/* ── Work Orders list ──────────────────────────────────────────── */
 async function renderWorkOrders(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const { data, error } = await sb.from("work_orders").select("wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false});
+  const { data, error } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   document.getElementById("content").innerHTML = `
     <div class="panel">
@@ -366,7 +498,7 @@ async function submitBreakdown(e){
   errEl.textContent = "";
   const priority = document.getElementById("w_priority").value;
   const failureAtRaw = document.getElementById("w_failure_at").value;
-  const now = new Date().toISOString();
+  const now = nowIso();
   const payload = {
     asset_id: document.getElementById("w_asset").value,
     work_type: workTypeForPriority(priority),
@@ -382,6 +514,180 @@ async function submitBreakdown(e){
   const { error } = await sb.from("work_orders").insert(payload);
   if(error){ errEl.textContent = error.message; return; }
   navigate("work-orders");
+}
+
+/* ── Work Order detail / status transitions ────────────────────── */
+async function logStatus(woId, fromStatus, toStatus, note){
+  await sb.from("work_order_status_log").insert({
+    work_order_id: woId, from_status: fromStatus, to_status: toStatus,
+    changed_by: session?.user?.id || null, note: note||null,
+  });
+}
+
+async function renderWoDetail(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: wo, error }, { data: techs }] = await Promise.all([
+    sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name)").eq("id", currentWoId).single(),
+    sb.from("profiles").select("id,full_name,role").eq("is_active", true).order("full_name"),
+  ]);
+  if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
+  const techOptions = (techs||[]).map(t=>`<option value="${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("");
+
+  const steps = [
+    ["failure_at","Failure started"],
+    ["detected_at","Detected"],
+    ["acknowledged_at","Acknowledged"],
+    ["arrived_at","Technician arrived"],
+    ["repair_started_at","Repair started"],
+    ["repair_completed_at","Repair completed"],
+    ["verified_at","Verified"],
+    ["production_restart_at","Production restarted"],
+    ["closed_at","Closed"],
+  ];
+
+  document.getElementById("content").innerHTML = `
+    <div class="panel wo-detail">
+      <h2>${esc(wo.wo_number)} — ${esc(wo.title)}</h2>
+      <div class="sub">${esc(wo.assets?.asset_code||"")} ${esc(wo.assets?.name||"")} · reported by ${esc(wo.reporter?.full_name||"—")} · ${esc(wo.work_type)} / ${esc(wo.origin)}</div>
+      <div>${badge(wo.status)} ${badge(wo.priority)}</div>
+
+      <div class="frow2" style="margin-top:18px">
+        <div class="frow"><label>Assign technician</label>
+          <select id="wd_assignee" onchange="assignTech()" ${isManager()?"":"disabled"}>
+            <option value="">— Unassigned —</option>${techOptions}
+          </select>
+        </div>
+        <div class="frow"><label>Description</label><div style="padding:8px 0;color:var(--muted)">${esc(wo.description||"—")}</div></div>
+      </div>
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Timestamp chain (drives MTTR / MTTA / MTTD / MTBF)</h3>
+      <ul class="timeline">
+        ${steps.map(([k,label])=>`<li class="${wo[k]?'done':''}"><span class="tdot"></span><span class="tlabel">${label}</span><span class="tval">${fmtDt(wo[k])}</span></li>`).join("")}
+      </ul>
+
+      <div class="actionbar" id="woActions"></div>
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Costs</h3>
+      <div class="costgrid">
+        <div class="frow"><label>Labor hours</label><input id="wd_labor_hours" type="number" step="0.1" value="${wo.labor_hours||0}"></div>
+        <div class="frow"><label>Labor cost</label><input id="wd_labor_cost" type="number" step="0.01" value="${wo.labor_cost||0}"></div>
+        <div class="frow"><label>Parts cost</label><input id="wd_parts_cost" type="number" step="0.01" value="${wo.parts_cost||0}"></div>
+        <div class="frow"><label>Other cost</label><input id="wd_other_cost" type="number" step="0.01" value="${wo.other_cost||0}"></div>
+      </div>
+      <div class="frow"><label>Root cause</label><textarea id="wd_root_cause" rows="2">${esc(wo.root_cause||"")}</textarea></div>
+      <div class="ferr" id="wd_err"></div>
+      <button class="btn sec" onclick="saveWoFields()">Save Costs / Root Cause</button>
+      <button class="btn sec" type="button" onclick="navigate('work-orders')" style="margin-left:8px">Back</button>
+    </div>`;
+
+  renderWoActions(wo);
+}
+
+function renderWoActions(wo){
+  const box = document.getElementById("woActions");
+  const btn = (label, fn, cls) => `<button class="btn ${cls||''}" onclick="${fn}">${label}</button>`;
+  const acts = [];
+  if(!wo.acknowledged_at) acts.push(btn("Acknowledge", "advanceWo('acknowledged_at','assigned')"));
+  else if(!wo.arrived_at) acts.push(btn("Mark Arrived On-Site", "advanceWo('arrived_at',null)"));
+  else if(!wo.repair_started_at) acts.push(btn("Start Repair", "advanceWo('repair_started_at','in_progress')"));
+  else if(!wo.repair_completed_at) acts.push(btn("Complete Repair", "advanceWo('repair_completed_at','completed')"));
+  else if(!wo.verified_at) acts.push(btn("Verify / QA Sign-off", "advanceWo('verified_at',null)"));
+  else if(!wo.production_restart_at) acts.push(btn("Mark Production Restarted", "advanceWo('production_restart_at',null)"));
+  else if(!wo.closed_at) acts.push(btn("Close Work Order", "advanceWo('closed_at','closed')"));
+  if(wo.status!=="closed" && wo.status!=="cancelled"){
+    acts.push(btn(wo.status==="on_hold"?"Resume":"Put On Hold", "toggleHold()", "warn"));
+    if(isManager()) acts.push(btn("Cancel", "cancelWo()", "danger"));
+  }
+  box.innerHTML = acts.join("");
+}
+
+async function advanceWo(field, newStatus){
+  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
+  const patch = { [field]: nowIso() };
+  if(newStatus) patch.status = newStatus;
+  const { error } = await sb.from("work_orders").update(patch).eq("id", currentWoId);
+  if(error){ alert(error.message); return; }
+  if(newStatus && cur) await logStatus(currentWoId, cur.status, newStatus, field+" set");
+  navigate("wo-detail", currentWoId);
+}
+
+async function toggleHold(){
+  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
+  const next = cur.status==="on_hold" ? "in_progress" : "on_hold";
+  await sb.from("work_orders").update({status:next}).eq("id", currentWoId);
+  await logStatus(currentWoId, cur.status, next, null);
+  navigate("wo-detail", currentWoId);
+}
+
+async function cancelWo(){
+  if(!confirm("Cancel this work order? This cannot be undone easily.")) return;
+  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
+  await sb.from("work_orders").update({status:"cancelled"}).eq("id", currentWoId);
+  await logStatus(currentWoId, cur.status, "cancelled", null);
+  navigate("work-orders");
+}
+
+async function assignTech(){
+  const val = document.getElementById("wd_assignee").value || null;
+  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
+  const patch = { assigned_to: val };
+  if(val && cur.status==="open") patch.status = "assigned";
+  await sb.from("work_orders").update(patch).eq("id", currentWoId);
+  navigate("wo-detail", currentWoId);
+}
+
+async function saveWoFields(){
+  const errEl = document.getElementById("wd_err");
+  errEl.textContent = "";
+  const patch = {
+    labor_hours: Number(document.getElementById("wd_labor_hours").value)||0,
+    labor_cost: Number(document.getElementById("wd_labor_cost").value)||0,
+    parts_cost: Number(document.getElementById("wd_parts_cost").value)||0,
+    other_cost: Number(document.getElementById("wd_other_cost").value)||0,
+    root_cause: document.getElementById("wd_root_cause").value.trim()||null,
+  };
+  const { error } = await sb.from("work_orders").update(patch).eq("id", currentWoId);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("wo-detail", currentWoId);
+}
+
+/* ── Admin · Users ──────────────────────────────────────────────── */
+async function renderAdminUsers(){
+  if(!isAdmin()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to view this page.</div>`; return; }
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("profiles").select("*").order("full_name");
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor","mechanical_technician","electrical_technician","utility_technician","storekeeper","production_manager","machine_operator"];
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Users (${(data||[]).length})</h3></div>
+      <div class="pb">
+        <div class="empty" style="text-align:left;padding:14px 18px;color:var(--muted);font-size:12.5px">
+          New users are created in Supabase Dashboard → Authentication → Users → Add user.
+          Once created, they'll appear here automatically with a default role of "machine operator" —
+          just change their role and department below.
+        </div>
+        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Active</th></tr></thead><tbody>
+        ${(data||[]).map(u=>`<tr class="userrow">
+          <td>${esc(u.full_name)}</td>
+          <td>${esc(u.email||"—")}</td>
+          <td><input style="width:120px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(u.department||"")}" onchange="updateUserField('${u.id}','department',this.value)"></td>
+          <td><select onchange="updateUserField('${u.id}','role',this.value)">${ROLES.map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r.replace(/_/g," ")}</option>`).join("")}</select></td>
+          <td><label class="toggle"><input type="checkbox" ${u.is_active?"checked":""} onchange="updateUserField('${u.id}','is_active',this.checked)"> ${u.is_active?"Active":"Disabled"}</label></td>
+        </tr>`).join("")}
+        </tbody></table>
+      </div>
+    </div>`;
+}
+
+async function updateUserField(userId, field, value){
+  const { error } = await sb.from("profiles").update({ [field]: value }).eq("id", userId);
+  if(error){ alert(error.message); return; }
+  if(userId === session?.user?.id && field==="role"){
+    profile.role = value;
+    document.getElementById("sb_role").textContent = value.replace(/_/g," ");
+    renderSidebar();
+  }
 }
 
 (async function init(){
