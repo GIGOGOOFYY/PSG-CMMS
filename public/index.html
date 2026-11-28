@@ -1,0 +1,399 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CMMS — Pakistan Safety Glass</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;overflow:hidden}
+body{background:#f0f2f5;color:#1a2332;font-family:'Inter',-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;font-size:14px;line-height:1.5}
+h1,h2,h3,h4,.logo,.mark{font-family:'Poppins','Inter',sans-serif}
+a{color:#1f6f8c}
+button{font-family:inherit;cursor:pointer}
+input,select,textarea{font-family:inherit;font-size:14px}
+.hidden{display:none!important}
+:root{
+  --sb:#16242e; --sb-h:#1f3340; --sb-act:#1f3340; --sb-bar:#2fa8c9;
+  --sb-t:#9aacbe; --sb-ta:#e8f0f8; --sb-sec:#5a7089; --sbw:220px;
+  --bg:#f0f2f5; --panel:#fff; --panel2:#f8f9fa;
+  --line:#e8ecf0; --text:#1a2332; --muted:#6b7a8d;
+  --accent:#1f6f8c; --accent2:#2fa8c9;
+  --green:#1f9d5b; --amber:#d69b18; --danger:#e5484d; --blue:#2196f3;
+  --sh:0 1px 3px rgba(0,0,0,.06),0 4px 12px rgba(0,0,0,.05);
+  --r:10px;
+}
+#login{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+  background:linear-gradient(135deg,#16242e 0%,#1f6f8c 55%,#2fa8c9 100%);z-index:100}
+.lcard{background:#fff;width:380px;max-width:94vw;border-radius:16px;padding:34px 34px 22px;box-shadow:0 20px 60px rgba(0,0,0,.25);text-align:center}
+.lcard .lmark{width:72px;height:72px;border-radius:50%;margin:0 auto 16px;background:linear-gradient(135deg,#1f6f8c,#2fa8c9);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:22px;box-shadow:0 6px 16px rgba(31,111,140,.35)}
+.lcard .lbrand{font-size:17.5px;font-weight:700;color:#1f6f8c;letter-spacing:.15em;margin-bottom:5px}
+.lcard .lurl{font-size:11px;color:#8a9aa8;margin-bottom:18px}
+.lcard .ltitle{font-size:15.5px;font-weight:700;color:#1a2332;letter-spacing:.09em;margin-bottom:22px;padding-bottom:14px;border-bottom:1px solid #eef0e5}
+.lf-row{display:flex;align-items:center;gap:10px;margin-bottom:14px;text-align:left}
+.lf-row label{flex:0 0 88px;font-size:13.5px;font-weight:600;color:#33404d}
+.lf-row input{flex:1;min-width:0;padding:8px 12px;border:1.5px solid #c7cfd6;border-radius:5px;background:#fff;color:#1a2332;font-size:13.5px}
+.lf-row input:focus{outline:none;border-color:#1f6f8c}
+.lbtn{margin:14px auto 4px;padding:9px 42px;border:1px solid #1a5a73;border-radius:5px;background:linear-gradient(180deg,#2fa8c9,#1f6f8c);color:#fff;font-weight:700;font-size:14px;cursor:pointer;display:block}
+.lbtn:hover{filter:brightness(1.05)}
+.lerr{color:#e5484d;font-size:12px;margin-top:8px;min-height:16px}
+.lfooter{margin-top:16px;padding-top:12px;border-top:1px solid #eef0e5;font-size:11px;color:#333;text-align:center}
+#app{display:none;height:100vh;overflow:hidden}
+#app.show{display:flex}
+#sidebarWrap{width:var(--sbw);background:var(--sb);display:flex;flex-direction:column;flex-shrink:0;height:100vh}
+.sb-header{padding:14px 14px 10px;border-bottom:1px solid rgba(255,255,255,.06)}
+.sb-logo{display:flex;align-items:center;gap:10px}
+.sb-logo .mark{width:32px;height:32px;border-radius:8px;flex-shrink:0;background:linear-gradient(135deg,#1f6f8c,#2fa8c9);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px}
+.sb-logo .ln{color:#e8f0f8;font-size:13px;font-weight:700;line-height:1.2}
+.sb-logo .ls{color:var(--sb-sec);font-size:10px;margin-top:1px}
+nav#sidebar{flex:1;overflow-y:auto;padding:8px 0}
+.sb-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 14px;border:0;border-left:3px solid transparent;background:transparent;color:var(--sb-t);font-size:13px;text-align:left}
+.sb-item:hover{background:var(--sb-h);color:var(--sb-ta)}
+.sb-item.active{background:var(--sb-act);color:var(--sb-ta);border-left-color:var(--sb-bar);font-weight:500}
+.sb-foot{padding:12px 14px;border-top:1px solid rgba(255,255,255,.06)}
+.sb-foot .who{color:var(--sb-ta);font-size:12.5px;font-weight:600}
+.sb-foot .role{color:var(--sb-sec);font-size:11px;margin-bottom:8px}
+.sb-foot button{width:100%;padding:7px;border:1px solid rgba(255,255,255,.15);border-radius:6px;background:transparent;color:var(--sb-ta);font-size:12px}
+.sb-foot button:hover{background:rgba(255,255,255,.08)}
+#main{flex:1;display:flex;flex-direction:column;min-width:0;height:100vh}
+#topbar{height:52px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 20px;justify-content:space-between}
+#topbar h1{font-size:16px;font-weight:700}
+#content{flex:1;overflow-y:auto;padding:22px}
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:22px}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--sh)}
+.kpi .kl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
+.kpi .kv{font-size:24px;font-weight:700}
+.kpi .ku{font-size:11px;color:var(--muted)}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:18px}
+.panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.panel .ph h3{font-size:14px;font-weight:700}
+.panel .pb{padding:4px}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line)}
+td{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
+tr:last-child td{border-bottom:none}
+tr:hover td{background:var(--panel2)}
+.btn{padding:8px 16px;border-radius:6px;border:1px solid var(--accent);background:var(--accent);color:#fff;font-size:13px;font-weight:600}
+.btn:hover{filter:brightness(1.08)}
+.btn.sec{background:#fff;color:var(--accent)}
+.badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600}
+.b-open,.b-operational{background:#e5f5ec;color:var(--green)}
+.b-assigned,.b-under_maintenance{background:#fff3da;color:var(--amber)}
+.b-in_progress{background:#e3f2fd;color:var(--blue)}
+.b-down,.b-critical{background:#fde8e8;color:var(--danger)}
+.b-completed,.b-closed,.b-low{background:#eee;color:var(--muted)}
+.b-medium{background:#fff3da;color:var(--amber)}
+.b-high{background:#ffe3d6;color:#c9602b}
+form.card{padding:18px;max-width:640px}
+.frow{margin-bottom:14px}
+.frow label{display:block;font-size:12.5px;font-weight:600;color:#33404d;margin-bottom:5px}
+.frow input,.frow select,.frow textarea{width:100%;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px}
+.frow input:focus,.frow select:focus,.frow textarea:focus{outline:none;border-color:var(--accent)}
+.frow2{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.ferr{color:var(--danger);font-size:12.5px;margin:10px 0}
+.empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+
+<div id="login">
+  <div class="lcard">
+    <div class="lmark">CM</div>
+    <div class="lbrand">PSG CMMS</div>
+    <div class="lurl">Maintenance Management · Pakistan Safety Glass</div>
+    <div class="ltitle">SIGN IN</div>
+    <div id="loginFormWrap">
+      <div class="lf-row"><label>Email</label><input id="li_email" type="email" placeholder="you@company.com"></div>
+      <div class="lf-row"><label>Password</label><input id="li_pass" type="password" placeholder="••••••••"></div>
+      <button class="lbtn" id="li_btn" onclick="doLogin()">LOGIN</button>
+      <div class="lerr" id="li_err"></div>
+    </div>
+    <div class="lfooter">PSG Maintenance Management System</div>
+  </div>
+</div>
+
+<div id="app">
+  <div id="sidebarWrap">
+    <div class="sb-header">
+      <div class="sb-logo">
+        <div class="mark">CM</div>
+        <div><div class="ln">PSG CMMS</div><div class="ls">Maintenance</div></div>
+      </div>
+    </div>
+    <nav id="sidebar"></nav>
+    <div class="sb-foot">
+      <div class="who" id="sb_who">—</div>
+      <div class="role" id="sb_role">—</div>
+      <button onclick="doLogout()">Sign out</button>
+    </div>
+  </div>
+  <div id="main">
+    <div id="topbar"><h1 id="pageTitle">Dashboard</h1></div>
+    <div id="content"></div>
+  </div>
+</div>
+
+<script>
+const SUPABASE_URL = "https://hrtkrkhcizkqivnldzfj.supabase.co";
+const SUPABASE_ANON_KEY = "__SET_ME__";
+let sb = null, session = null, profile = null;
+let route = "dashboard";
+let assetsCache = [];
+
+function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
+function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString(); }catch(e){ return s; } }
+function fmtHours(h){ if(h==null) return "—"; return Number(h).toFixed(1)+"h"; }
+function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
+
+function initSupabase(){
+  try{ sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); }catch(e){ sb=null; }
+}
+
+async function doLogin(){
+  const email = document.getElementById("li_email").value.trim();
+  const pass = document.getElementById("li_pass").value;
+  const errEl = document.getElementById("li_err");
+  errEl.textContent = "";
+  if(!email || !pass){ errEl.textContent = "Enter email and password."; return; }
+  document.getElementById("li_btn").textContent = "Signing in…";
+  const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
+  document.getElementById("li_btn").textContent = "LOGIN";
+  if(error){ errEl.textContent = error.message; return; }
+  await afterLogin(data.session);
+}
+
+async function doLogout(){
+  await sb.auth.signOut();
+  session = null; profile = null;
+  document.getElementById("app").classList.remove("show");
+  document.getElementById("login").style.display = "flex";
+}
+
+async function afterLogin(s){
+  session = s;
+  const { data: prof, error } = await sb.from("profiles").select("*").eq("id", s.user.id).single();
+  if(!error) profile = prof;
+  document.getElementById("login").style.display = "none";
+  document.getElementById("app").classList.add("show");
+  document.getElementById("sb_who").textContent = profile ? profile.full_name : s.user.email;
+  document.getElementById("sb_role").textContent = profile ? profile.role.replace(/_/g," ") : "";
+  renderSidebar();
+  navigate("dashboard");
+}
+
+const NAV = [
+  {id:"dashboard", label:"Dashboard"},
+  {id:"assets", label:"Assets"},
+  {id:"work-orders", label:"Work Orders"},
+];
+
+function renderSidebar(){
+  document.getElementById("sidebar").innerHTML = NAV.map(n =>
+    `<button class="sb-item ${route===n.id?'active':''}" onclick="navigate('${n.id}')">${esc(n.label)}</button>`
+  ).join("");
+}
+
+function navigate(r){
+  route = r;
+  renderSidebar();
+  const page = NAV.find(n=>n.id===r);
+  document.getElementById("pageTitle").textContent = page ? page.label : "";
+  if(r==="dashboard") renderDashboard();
+  else if(r==="assets") renderAssets();
+  else if(r==="assets-new") renderAddAsset();
+  else if(r==="work-orders") renderWorkOrders();
+  else if(r==="work-orders-new") renderReportBreakdown();
+}
+
+async function renderDashboard(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: openWOs }, { data: kpis }, { data: assets }] = await Promise.all([
+    sb.from("work_orders").select("id,status").in("status",["open","assigned","in_progress","on_hold"]),
+    sb.from("v_work_order_kpis").select("*"),
+    sb.from("assets").select("id,status"),
+  ]);
+  const breakdowns = (openWOs||[]).length;
+  const downAssets = (assets||[]).filter(a=>a.status==="down").length;
+  const totalAssets = (assets||[]).length;
+  const rows = kpis||[];
+  const avgMttr = avgOf(rows,"mttr_hours");
+  const avgMtta = avgOf(rows,"mtta_minutes");
+  const avgMttd = avgOf(rows,"mttd_minutes");
+
+  document.getElementById("content").innerHTML = `
+    <div class="kpi-row">
+      <div class="kpi"><div class="kl">Open Work Orders</div><div class="kv">${breakdowns}</div></div>
+      <div class="kpi"><div class="kl">Assets Down</div><div class="kv">${downAssets}</div><div class="ku">of ${totalAssets} total</div></div>
+      <div class="kpi"><div class="kl">Avg MTTR</div><div class="kv">${avgMttr==null?"—":avgMttr.toFixed(1)+"h"}</div></div>
+      <div class="kpi"><div class="kl">Avg MTTA</div><div class="kv">${avgMtta==null?"—":avgMtta.toFixed(0)+"m"}</div></div>
+      <div class="kpi"><div class="kl">Avg MTTD</div><div class="kv">${avgMttd==null?"—":avgMttd.toFixed(0)+"m"}</div></div>
+    </div>
+    <div class="panel">
+      <div class="ph"><h3>Recent Work Orders</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
+      <div class="pb" id="recentWoBox"></div>
+    </div>`;
+  const { data: recent } = await sb.from("work_orders").select("wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
+  document.getElementById("recentWoBox").innerHTML = woTable(recent||[]);
+}
+function avgOf(rows, key){
+  const vals = rows.map(r=>r[key]).filter(v=>v!=null);
+  if(!vals.length) return null;
+  return vals.reduce((a,b)=>a+Number(b),0)/vals.length;
+}
+
+function woTable(rows){
+  if(!rows.length) return `<div class="empty">No work orders yet.</div>`;
+  return `<table><thead><tr><th>WO #</th><th>Asset</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Created</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.wo_number)}</td><td>${esc(r.assets?.name||"—")}</td><td>${esc(r.title)}</td><td>${esc(r.work_type)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td>${fmtDt(r.created_at)}</td></tr>`).join("")}
+  </tbody></table>`;
+}
+
+async function renderAssets(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("assets").select("*").order("asset_code");
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  assetsCache = data||[];
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Assets (${assetsCache.length})</h3><button class="btn" onclick="navigate('assets-new')">+ Add Asset</button></div>
+      <div class="pb">
+        ${assetsCache.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Department</th><th>Line</th><th>Criticality</th><th>Status</th></tr></thead><tbody>
+          ${assetsCache.map(a=>`<tr><td>${esc(a.asset_code)}</td><td>${esc(a.name)}</td><td>${esc(a.category||"—")}</td><td>${esc(a.department||"—")}</td><td>${esc(a.production_line||"—")}</td><td>${badge(a.criticality)}</td><td>${badge(a.status)}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No assets yet.</div>`}
+      </div>
+    </div>`;
+}
+
+function renderAddAsset(){
+  document.getElementById("content").innerHTML = `
+    <form class="panel card" onsubmit="submitAddAsset(event)">
+      <div class="ph"><h3>Add Asset</h3></div>
+      <div class="pb" style="padding:18px">
+        <div class="frow2">
+          <div class="frow"><label>Asset Code *</label><input id="a_code" required placeholder="e.g. FUR-01"></div>
+          <div class="frow"><label>Name *</label><input id="a_name" required placeholder="e.g. Tempering Furnace 1"></div>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>Category</label><input id="a_category" placeholder="e.g. Tempering Furnace"></div>
+          <div class="frow"><label>Manufacturer</label><input id="a_manufacturer"></div>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>Model</label><input id="a_model"></div>
+          <div class="frow"><label>Department</label><input id="a_department"></div>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>Production Line</label><input id="a_line"></div>
+          <div class="frow"><label>Criticality</label>
+            <select id="a_crit"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+          </div>
+        </div>
+        <div class="frow"><label>Status</label>
+          <select id="a_status"><option value="operational" selected>Operational</option><option value="down">Down</option><option value="under_maintenance">Under Maintenance</option><option value="decommissioned">Decommissioned</option></select>
+        </div>
+        <div class="ferr" id="a_err"></div>
+        <button class="btn" type="submit">Save Asset</button>
+        <button class="btn sec" type="button" onclick="navigate('assets')" style="margin-left:8px">Cancel</button>
+      </div>
+    </form>`;
+}
+
+async function submitAddAsset(e){
+  e.preventDefault();
+  const errEl = document.getElementById("a_err");
+  errEl.textContent = "";
+  const payload = {
+    asset_code: document.getElementById("a_code").value.trim(),
+    name: document.getElementById("a_name").value.trim(),
+    category: document.getElementById("a_category").value.trim()||null,
+    manufacturer: document.getElementById("a_manufacturer").value.trim()||null,
+    model: document.getElementById("a_model").value.trim()||null,
+    department: document.getElementById("a_department").value.trim()||null,
+    production_line: document.getElementById("a_line").value.trim()||null,
+    criticality: document.getElementById("a_crit").value,
+    status: document.getElementById("a_status").value,
+  };
+  const { error } = await sb.from("assets").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("assets");
+}
+
+async function renderWorkOrders(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("work_orders").select("wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false});
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Work Orders (${(data||[]).length})</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
+      <div class="pb">${woTable(data||[])}</div>
+    </div>`;
+}
+
+async function renderReportBreakdown(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data: assets } = await sb.from("assets").select("id,asset_code,name").order("asset_code");
+  assetsCache = assets||[];
+  document.getElementById("content").innerHTML = `
+    <form class="panel card" onsubmit="submitBreakdown(event)">
+      <div class="ph"><h3>Report Breakdown</h3></div>
+      <div class="pb" style="padding:18px">
+        <div class="frow"><label>Asset *</label>
+          <select id="w_asset" required><option value="">Select asset…</option>${assetsCache.map(a=>`<option value="${a.id}">${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}</select>
+        </div>
+        <div class="frow"><label>Title *</label><input id="w_title" required placeholder="Short description of the problem"></div>
+        <div class="frow"><label>Description</label><textarea id="w_desc" rows="3"></textarea></div>
+        <div class="frow2">
+          <div class="frow"><label>Priority</label>
+            <select id="w_priority"><option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="critical">Critical</option></select>
+          </div>
+          <div class="frow"><label>When did it start?</label><input id="w_failure_at" type="datetime-local"></div>
+        </div>
+        <div class="ferr" id="w_err"></div>
+        <button class="btn" type="submit">Submit Report</button>
+        <button class="btn sec" type="button" onclick="navigate('work-orders')" style="margin-left:8px">Cancel</button>
+      </div>
+    </form>`;
+}
+
+function workTypeForPriority(p){ return (p==="critical"||p==="high") ? "emergency" : "corrective"; }
+
+async function submitBreakdown(e){
+  e.preventDefault();
+  const errEl = document.getElementById("w_err");
+  errEl.textContent = "";
+  const priority = document.getElementById("w_priority").value;
+  const failureAtRaw = document.getElementById("w_failure_at").value;
+  const now = new Date().toISOString();
+  const payload = {
+    asset_id: document.getElementById("w_asset").value,
+    work_type: workTypeForPriority(priority),
+    origin: "breakdown_report",
+    priority,
+    title: document.getElementById("w_title").value.trim(),
+    description: document.getElementById("w_desc").value.trim()||null,
+    reported_by: session?.user?.id || null,
+    failure_at: failureAtRaw ? new Date(failureAtRaw).toISOString() : now,
+    detected_at: now,
+  };
+  if(!payload.asset_id){ errEl.textContent = "Select an asset."; return; }
+  const { error } = await sb.from("work_orders").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("work-orders");
+}
+
+(async function init(){
+  initSupabase();
+  if(!sb){ document.getElementById("li_err").textContent = "Supabase not configured."; return; }
+  const { data } = await sb.auth.getSession();
+  if(data?.session){ await afterLogin(data.session); }
+  sb.auth.onAuthStateChange((event, s)=>{
+    if(event === "SIGNED_OUT"){ session=null; profile=null; }
+  });
+  document.getElementById("li_pass").addEventListener("keydown", e=>{ if(e.key==="Enter") doLogin(); });
+})();
+</script>
+</body>
+</html>
