@@ -131,8 +131,29 @@ npm run deploy
 - **Mobile-responsive** — on narrow screens (phones/tablets) the sidebar collapses behind a ☰
   button, so technicians can use it from the shop floor.
 
+- **Reports** — Overdue Work Orders (age thresholds by priority: 4h critical / 24h high / 72h
+  medium / 7d low), Active Work Orders, Parts Shortage, and a Top-10-Assets-by-Cost chart.
+- **Failure codes** — optional free-text failure code on breakdown reports and the work order
+  detail page, for failure-pattern analysis later.
+- **Asset links/manuals** — paste a URL (CAD file, schematic, scanned manual, photo host) onto
+  an asset's detail page; stored in the asset's existing `manual_urls` column.
+
 ## Known gaps / not yet built
 
+This app deliberately does **not** implement every item in a full enterprise CMMS spec (the kind
+of depth seen in commercial tools like eMaint/MP2 or SAP PM). Specifically left out, by choice,
+because it would mean weeks of extra build for value PSG likely doesn't need yet:
+
+- **Dedicated Labor/Craft module** — hourly wage rates, shift/vacation/sick categories, craft
+  codes, overtime reports. Labor is currently just an hours+cost number per work order.
+- **RIF-based priority scheduling/backlog** (Relative Importance Factor = priority × asset
+  criticality) — assets already carry a `criticality` field and work orders a `priority`, so
+  this could be added later as a computed sort order without a schema change.
+- **Asset depreciation, condition monitoring, warranty tracking** — not built.
+- **EOQ/ROP inventory math** (economic order quantity / reorder point formulas), automated
+  purchase orders, multiple stock locations, part substitutes — inventory here is single-location
+  with a simple reorder-level flag.
+- **Batch work order closing**, vendor label printing, vendor cost-variance reports — not built.
 - No PDF export (CSV only).
 - No barcode/camera scanning of the QR code inside the app itself — it's a printable/scannable
   code, but scanning it just needs any QR reader app pointed at the asset code; there's no
