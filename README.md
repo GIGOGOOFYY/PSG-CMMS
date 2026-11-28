@@ -106,3 +106,35 @@ npm run deploy
   entry. Every transition is written to `work_order_status_log` for an audit trail.
 - **Admin · Users** — manager-only page to set a user's role, department, and active status.
 - **Auto-logout** — signs out automatically after 20 minutes of no mouse/keyboard/scroll activity.
+- **Asset detail page** — click any asset for its QR code (encodes the asset code — print/scan
+  with any phone camera), reliability stats (failure count, avg MTTR, total downtime) from
+  `v_asset_reliability`, total maintenance cost, and full work-order history for that asset.
+- **PM Plans** — create recurring preventive-maintenance plans per asset (calendar / meter /
+  production-cycle triggered). A "Generate Due Work Orders" button (managers) scans for plans
+  whose `next_due_at` has passed, creates a `preventive` work order for each, and advances the
+  plan's next due date. This is manual-trigger rather than a background cron job, since a
+  static site has no server to run one — click it whenever you open the app, or make it part
+  of a daily routine.
+- **Inventory** — Spare Parts (stock levels, reorder level highlighted in red when breached,
+  unit cost, preferred vendor) and Vendors, both with add forms (storekeeper/manager roles).
+  From a work order's detail page, add a part used — this decrements stock, records a
+  `stock_transactions` entry, and rolls the cost into the work order's `parts_cost`.
+- **Locations** — functional-location hierarchy (SAP-PM style, independent of the physical
+  asset so swapping equipment in/out of a location keeps its history), with parent/child nesting.
+- **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
+  count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
+  Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are
+  reasonable approximations computed client-side, not exact labor-hour-weighted industry
+  formulas — good enough to spot trends, not for audit-grade reporting.
+- **CSV export** — Assets and Work Orders lists both have an Export CSV button (opens directly
+  in Excel).
+- **Mobile-responsive** — on narrow screens (phones/tablets) the sidebar collapses behind a ☰
+  button, so technicians can use it from the shop floor.
+
+## Known gaps / not yet built
+
+- No PDF export (CSV only).
+- No barcode/camera scanning of the QR code inside the app itself — it's a printable/scannable
+  code, but scanning it just needs any QR reader app pointed at the asset code; there's no
+  in-app "scan to open work order" flow yet.
+- PM plan generation is manual-trigger (button), not a true background scheduler.

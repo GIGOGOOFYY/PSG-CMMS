@@ -9,6 +9,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@500;600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 html,body{height:100%;overflow:hidden}
@@ -45,7 +46,7 @@ input,select,textarea{font-family:inherit;font-size:14px}
 .lfooter{margin-top:16px;padding-top:12px;border-top:1px solid #eef0e5;font-size:11px;color:#333;text-align:center}
 #app{display:none;height:100vh;overflow:hidden}
 #app.show{display:flex}
-#sidebarWrap{width:var(--sbw);background:var(--sb);display:flex;flex-direction:column;flex-shrink:0;height:100vh}
+#sidebarWrap{width:var(--sbw);background:var(--sb);display:flex;flex-direction:column;flex-shrink:0;height:100vh;z-index:40}
 .sb-header{padding:14px 14px 10px;border-bottom:1px solid rgba(255,255,255,.06)}
 .sb-logo{display:flex;align-items:center;gap:10px}
 .sb-logo .mark{width:32px;height:32px;border-radius:8px;flex-shrink:0;background:linear-gradient(135deg,#1f6f8c,#2fa8c9);display:flex;align-items:center;justify-content:center;color:#fff;font-weight:800;font-size:13px}
@@ -55,30 +56,42 @@ nav#sidebar{flex:1;overflow-y:auto;padding:8px 0}
 .sb-item{display:flex;align-items:center;gap:9px;width:100%;padding:9px 14px;border:0;border-left:3px solid transparent;background:transparent;color:var(--sb-t);font-size:13px;text-align:left}
 .sb-item:hover{background:var(--sb-h);color:var(--sb-ta)}
 .sb-item.active{background:var(--sb-act);color:var(--sb-ta);border-left-color:var(--sb-bar);font-weight:500}
-.sb-sep{height:1px;background:rgba(255,255,255,.06);margin:8px 14px}
 .sb-foot{padding:12px 14px;border-top:1px solid rgba(255,255,255,.06)}
 .sb-foot .who{color:var(--sb-ta);font-size:12.5px;font-weight:600}
 .sb-foot .role{color:var(--sb-sec);font-size:11px;margin-bottom:8px;text-transform:capitalize}
 .sb-foot button{width:100%;padding:7px;border:1px solid rgba(255,255,255,.15);border-radius:6px;background:transparent;color:var(--sb-ta);font-size:12px}
 .sb-foot button:hover{background:rgba(255,255,255,.08)}
 #main{flex:1;display:flex;flex-direction:column;min-width:0;height:100vh}
-#topbar{height:52px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 20px;justify-content:space-between}
+#topbar{height:52px;flex-shrink:0;background:var(--panel);border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 20px;justify-content:space-between;gap:10px}
 #topbar h1{font-size:16px;font-weight:700}
+#hamburger{display:none;background:none;border:0;font-size:20px;padding:4px 8px}
 #idleNote{font-size:11px;color:var(--muted)}
 #content{flex:1;overflow-y:auto;padding:22px}
-.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:14px;margin-bottom:22px}
+#scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30}
+@media (max-width:860px){
+  #hamburger{display:block}
+  #sidebarWrap{position:fixed;left:-240px;top:0;transition:left .2s}
+  #sidebarWrap.open{left:0}
+  #scrim.show{display:block}
+  #content{padding:14px}
+  .frow2,.frow3,.chart-row,.costgrid{grid-template-columns:1fr!important}
+}
+.kpi-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:22px}
 .kpi{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:16px;box-shadow:var(--sh)}
 .kpi .kl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
-.kpi .kv{font-size:24px;font-weight:700}
+.kpi .kv{font-size:22px;font-weight:700}
 .kpi .ku{font-size:11px;color:var(--muted)}
 .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:22px}
 .chart-box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:16px}
 .chart-box h4{font-size:13px;margin-bottom:10px;color:var(--text)}
 .chart-box .cwrap{position:relative;height:220px}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);margin-bottom:18px}
-.panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center}
+.panel .ph{padding:14px 18px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
 .panel .ph h3{font-size:14px;font-weight:700}
 .panel .pb{padding:4px}
+.tabbar{display:flex;gap:4px;padding:10px 18px 0}
+.tabbtn{padding:8px 14px;border:0;border-bottom:2px solid transparent;background:none;font-size:13px;font-weight:600;color:var(--muted)}
+.tabbtn.active{color:var(--accent);border-bottom-color:var(--accent)}
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);padding:10px 14px;border-bottom:1px solid var(--line)}
 td{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px}
@@ -92,12 +105,12 @@ tr.rowlink:hover td{background:var(--panel2);cursor:pointer}
 .btn.danger{background:var(--danger);border-color:var(--danger)}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600}
-.b-open,.b-operational,.b-true{background:#e5f5ec;color:var(--green)}
-.b-assigned,.b-under_maintenance,.b-on_hold{background:#fff3da;color:var(--amber)}
-.b-in_progress{background:#e3f2fd;color:var(--blue)}
-.b-down,.b-critical,.b-cancelled,.b-false{background:#fde8e8;color:var(--danger)}
-.b-completed,.b-closed,.b-low,.b-decommissioned{background:#eee;color:var(--muted)}
-.b-medium{background:#fff3da;color:var(--amber)}
+.b-open,.b-operational,.b-true,.b-purchase_receipt,.b-return{background:#e5f5ec;color:var(--green)}
+.b-assigned,.b-under_maintenance,.b-on_hold,.b-calendar{background:#fff3da;color:var(--amber)}
+.b-in_progress,.b-meter{background:#e3f2fd;color:var(--blue)}
+.b-down,.b-critical,.b-cancelled,.b-false,.b-issue{background:#fde8e8;color:var(--danger)}
+.b-completed,.b-closed,.b-low,.b-decommissioned,.b-adjustment{background:#eee;color:var(--muted)}
+.b-medium,.b-production_cycle{background:#fff3da;color:var(--amber)}
 .b-high{background:#ffe3d6;color:#c9602b}
 form.card{padding:18px;max-width:680px}
 .frow{margin-bottom:14px}
@@ -108,9 +121,9 @@ form.card{padding:18px;max-width:680px}
 .frow3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
 .ferr{color:var(--danger);font-size:12.5px;margin:10px 0}
 .empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
-.wo-detail{padding:18px;max-width:900px}
-.wo-detail h2{font-size:17px;margin-bottom:2px}
-.wo-detail .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+.wo-detail,.asset-detail{padding:18px;max-width:900px}
+.wo-detail h2,.asset-detail h2{font-size:17px;margin-bottom:2px}
+.wo-detail .sub,.asset-detail .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
 .timeline{list-style:none;margin:18px 0}
 .timeline li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
 .timeline li .tlabel{flex:0 0 190px;color:var(--muted)}
@@ -121,6 +134,11 @@ form.card{padding:18px;max-width:680px}
 .costgrid{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin:14px 0}
 .userrow select{padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px}
 .toggle{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.statgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px;margin:14px 0}
+.statgrid .s{background:var(--panel2);border-radius:8px;padding:10px 12px}
+.statgrid .s .l{font-size:10.5px;color:var(--muted);text-transform:uppercase}
+.statgrid .s .v{font-size:18px;font-weight:700}
+#qrCanvas{margin-top:8px}
 </style>
 </head>
 <body>
@@ -141,6 +159,7 @@ form.card{padding:18px;max-width:680px}
   </div>
 </div>
 
+<div id="scrim" onclick="toggleSidebar(false)"></div>
 <div id="app">
   <div id="sidebarWrap">
     <div class="sb-header">
@@ -157,7 +176,13 @@ form.card{padding:18px;max-width:680px}
     </div>
   </div>
   <div id="main">
-    <div id="topbar"><h1 id="pageTitle">Dashboard</h1><div id="idleNote"></div></div>
+    <div id="topbar">
+      <div style="display:flex;align-items:center;gap:6px">
+        <button id="hamburger" onclick="toggleSidebar()">☰</button>
+        <h1 id="pageTitle">Dashboard</h1>
+      </div>
+      <div id="idleNote"></div>
+    </div>
     <div id="content"></div>
   </div>
 </div>
@@ -169,13 +194,24 @@ let sb = null, session = null, profile = null;
 let route = "dashboard";
 let assetsCache = [];
 let dashCharts = {};
-let currentWoId = null, currentAssetId = null;
+let currentWoId = null, currentAssetId = null, currentPmId = null;
+let invTab = "parts";
 
 /* ── Role-based access ─────────────────────────────────────────── */
 const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
 const ADMIN_ROLES = ["super_admin","management"];
+const STORE_ROLES = ["storekeeper"].concat(MANAGER_ROLES);
 function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
 function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
+function canManageInventory(){ return profile && STORE_ROLES.includes(profile.role); }
+
+/* ── Sidebar toggle (mobile) ────────────────────────────────────── */
+function toggleSidebar(force){
+  const sbEl = document.getElementById("sidebarWrap"), scrim = document.getElementById("scrim");
+  const open = force!==undefined ? force : !sbEl.classList.contains("open");
+  sbEl.classList.toggle("open", open);
+  scrim.classList.toggle("show", open);
+}
 
 /* ── Auto-logout after inactivity ──────────────────────────────── */
 const IDLE_LIMIT_MS = 20 * 60 * 1000; // 20 minutes
@@ -200,6 +236,18 @@ function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString()
 function fmtMoney(n){ if(n==null) return "—"; return Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
 function nowIso(){ return new Date().toISOString(); }
+function pct(n,d){ return d ? (100*n/d) : null; }
+
+function exportCsv(filename, rows, columns){
+  const esc2 = v => { v = v==null?"":String(v); return /[",\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v; };
+  const lines = [columns.map(c=>esc2(c.label)).join(",")];
+  rows.forEach(r=> lines.push(columns.map(c=>esc2(typeof c.get==="function"?c.get(r):r[c.key])).join(",")) );
+  const blob = new Blob([lines.join("\n")], {type:"text/csv;charset=utf-8;"});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  document.body.removeChild(a); URL.revokeObjectURL(url);
+}
 
 function initSupabase(){
   try{ sb = window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY); }catch(e){ sb=null; }
@@ -251,10 +299,19 @@ function NAV(){
     {id:"dashboard", label:"Dashboard"},
     {id:"assets", label:"Assets"},
     {id:"work-orders", label:"Work Orders"},
+    {id:"pm-plans", label:"PM Plans"},
+    {id:"inventory", label:"Inventory"},
+    {id:"locations", label:"Locations"},
   ];
   if(isAdmin()) n.push({id:"admin-users", label:"Admin · Users"});
   return n;
 }
+const PAGE_TITLES = {
+  "assets-new":"Add Asset","assets-edit":"Edit Asset","asset-detail":"Asset Detail",
+  "work-orders-new":"Report Breakdown","wo-detail":"Work Order",
+  "pm-plans-new":"New PM Plan","pm-plans-edit":"Edit PM Plan",
+  "locations-new":"New Location","locations-edit":"Edit Location",
+};
 
 function renderSidebar(){
   document.getElementById("sidebar").innerHTML = NAV().map(n =>
@@ -265,18 +322,27 @@ function renderSidebar(){
 function navigate(r, param){
   route = r;
   if(r==="wo-detail") currentWoId = param;
-  if(r==="assets-edit") currentAssetId = param;
+  if(r==="assets-edit" || r==="asset-detail") currentAssetId = param;
+  if(r==="pm-plans-edit") currentPmId = param;
+  toggleSidebar(false);
   renderSidebar();
   const page = NAV().find(n=>n.id===r);
-  document.getElementById("pageTitle").textContent = page ? page.label :
-    (r==="assets-new" ? "Add Asset" : r==="assets-edit" ? "Edit Asset" : r==="work-orders-new" ? "Report Breakdown" : r==="wo-detail" ? "Work Order" : "");
+  document.getElementById("pageTitle").textContent = page ? page.label : (PAGE_TITLES[r]||"");
   if(r==="dashboard") renderDashboard();
   else if(r==="assets") renderAssets();
   else if(r==="assets-new") renderAddAsset();
   else if(r==="assets-edit") renderEditAsset();
+  else if(r==="asset-detail") renderAssetDetail();
   else if(r==="work-orders") renderWorkOrders();
   else if(r==="work-orders-new") renderReportBreakdown();
   else if(r==="wo-detail") renderWoDetail();
+  else if(r==="pm-plans") renderPmPlans();
+  else if(r==="pm-plans-new") renderPmPlanForm(null);
+  else if(r==="pm-plans-edit") renderPmPlanForm(currentPmId);
+  else if(r==="inventory") renderInventory();
+  else if(r==="locations") renderLocations();
+  else if(r==="locations-new") renderLocationForm(null);
+  else if(r==="locations-edit") renderLocationForm(param);
   else if(r==="admin-users") renderAdminUsers();
 }
 
@@ -287,23 +353,37 @@ async function renderDashboard(){
     sb.from("work_orders").select("id,status").in("status",["open","assigned","in_progress","on_hold"]),
     sb.from("v_work_order_kpis").select("*"),
     sb.from("assets").select("id,status,criticality"),
-    sb.from("work_orders").select("status,work_type"),
+    sb.from("work_orders").select("id,asset_id,status,work_type,origin,closed_at,completed:repair_completed_at"),
   ]);
   const breakdowns = (openWOs||[]).length;
   const downAssets = (assets||[]).filter(a=>a.status==="down").length;
   const totalAssets = (assets||[]).length;
   const rows = kpis||[];
-  const avgMttr = avgOf(rows,"mttr_hours");
-  const avgMtta = avgOf(rows,"mtta_minutes");
-  const avgMttd = avgOf(rows,"mttd_minutes");
+  const avgMttr = avgOf(rows,"repair_hours");
+  const avgMttaMin = avgOf(rows,"acknowledge_hours"); // hours -> convert below
+  const avgMttdMin = avgOf(rows,"detection_hours");
+  const wos = allWOs||[];
+  const pmCount = wos.filter(w=>w.origin==="pm_schedule").length;
+  const plannedPct = pct(pmCount, wos.length);
+  const pmClosedPct = pct(wos.filter(w=>w.origin==="pm_schedule" && (w.status==="closed"||w.status==="completed")).length, pmCount);
+  const breakdownByAsset = {};
+  wos.filter(w=>w.work_type==="corrective"||w.work_type==="emergency").forEach(w=>{ breakdownByAsset[w.asset_id]=(breakdownByAsset[w.asset_id]||0)+1; });
+  const assetsWithBreakdown = Object.keys(breakdownByAsset).length;
+  const assetsRepeat = Object.values(breakdownByAsset).filter(c=>c>1).length;
+  const repeatRate = pct(assetsRepeat, assetsWithBreakdown);
 
   document.getElementById("content").innerHTML = `
     <div class="kpi-row">
       <div class="kpi"><div class="kl">Open Work Orders</div><div class="kv">${breakdowns}</div></div>
       <div class="kpi"><div class="kl">Assets Down</div><div class="kv">${downAssets}</div><div class="ku">of ${totalAssets} total</div></div>
       <div class="kpi"><div class="kl">Avg MTTR</div><div class="kv">${avgMttr==null?"—":avgMttr.toFixed(1)+"h"}</div></div>
-      <div class="kpi"><div class="kl">Avg MTTA</div><div class="kv">${avgMtta==null?"—":avgMtta.toFixed(0)+"m"}</div></div>
-      <div class="kpi"><div class="kl">Avg MTTD</div><div class="kv">${avgMttd==null?"—":avgMttd.toFixed(0)+"m"}</div></div>
+      <div class="kpi"><div class="kl">Avg MTTA</div><div class="kv">${avgMttaMin==null?"—":(avgMttaMin*60).toFixed(0)+"m"}</div></div>
+      <div class="kpi"><div class="kl">Avg MTTD</div><div class="kv">${avgMttdMin==null?"—":(avgMttdMin*60).toFixed(0)+"m"}</div></div>
+    </div>
+    <div class="kpi-row">
+      <div class="kpi"><div class="kl">Planned Maintenance %</div><div class="kv">${plannedPct==null?"—":plannedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders ÷ total (by count)</div></div>
+      <div class="kpi"><div class="kl">PM Completion Rate</div><div class="kv">${pmClosedPct==null?"—":pmClosedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders closed</div></div>
+      <div class="kpi"><div class="kl">Repeat Breakdown Rate</div><div class="kv">${repeatRate==null?"—":repeatRate.toFixed(0)+"%"}</div><div class="ku">assets with 2+ breakdowns</div></div>
     </div>
     <div class="chart-row">
       <div class="chart-box"><h4>Work Orders by Status</h4><div class="cwrap"><canvas id="chWoStatus"></canvas></div></div>
@@ -314,7 +394,7 @@ async function renderDashboard(){
       <div class="pb" id="recentWoBox"></div>
     </div>`;
 
-  drawPie("chWoStatus", countBy(allWOs||[], "status"));
+  drawPie("chWoStatus", countBy(wos, "status"));
   drawPie("chAssetStatus", countBy(assets||[], "status"));
 
   const { data: recent } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
@@ -361,13 +441,31 @@ async function renderAssets(){
   const canEdit = isManager();
   document.getElementById("content").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>Assets (${assetsCache.length})</h3><button class="btn" onclick="navigate('assets-new')">+ Add Asset</button></div>
+      <div class="ph"><h3>Assets (${assetsCache.length})</h3>
+        <div style="display:flex;gap:8px">
+          <button class="btn sec" onclick="exportAssetsCsv()">Export CSV</button>
+          <button class="btn" onclick="navigate('assets-new')">+ Add Asset</button>
+        </div>
+      </div>
       <div class="pb">
-        ${assetsCache.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Department</th><th>Line</th><th>Criticality</th><th>Status</th>${canEdit?'<th></th>':''}</tr></thead><tbody>
-          ${assetsCache.map(a=>`<tr><td>${esc(a.asset_code)}</td><td>${esc(a.name)}</td><td>${esc(a.category||"—")}</td><td>${esc(a.department||"—")}</td><td>${esc(a.production_line||"—")}</td><td>${badge(a.criticality)}</td><td>${badge(a.status)}</td>${canEdit?`<td><button class="btn sec sm" onclick="navigate('assets-edit','${a.id}')">Edit</button></td>`:''}</tr>`).join("")}
+        ${assetsCache.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Department</th><th>Line</th><th>Criticality</th><th>Status</th><th></th></tr></thead><tbody>
+          ${assetsCache.map(a=>`<tr>
+            <td class="rowlink" onclick="navigate('asset-detail','${a.id}')">${esc(a.asset_code)}</td>
+            <td class="rowlink" onclick="navigate('asset-detail','${a.id}')">${esc(a.name)}</td>
+            <td>${esc(a.category||"—")}</td><td>${esc(a.department||"—")}</td><td>${esc(a.production_line||"—")}</td>
+            <td>${badge(a.criticality)}</td><td>${badge(a.status)}</td>
+            <td>${canEdit?`<button class="btn sec sm" onclick="navigate('assets-edit','${a.id}')">Edit</button>`:''}</td>
+          </tr>`).join("")}
         </tbody></table>` : `<div class="empty">No assets yet.</div>`}
       </div>
     </div>`;
+}
+function exportAssetsCsv(){
+  exportCsv("assets.csv", assetsCache, [
+    {label:"Asset Code",key:"asset_code"},{label:"Name",key:"name"},{label:"Category",key:"category"},
+    {label:"Manufacturer",key:"manufacturer"},{label:"Model",key:"model"},{label:"Department",key:"department"},
+    {label:"Production Line",key:"production_line"},{label:"Criticality",key:"criticality"},{label:"Status",key:"status"},
+  ]);
 }
 
 function assetForm(a, submitFn, title, cancelRoute){
@@ -452,16 +550,73 @@ async function submitEditAsset(e){
   navigate("assets");
 }
 
+/* ── Asset detail (reliability, QR, cost, history) ─────────────── */
+async function renderAssetDetail(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: a, error }, { data: rel }, { data: wos }] = await Promise.all([
+    sb.from("assets").select("*").eq("id", currentAssetId).single(),
+    sb.from("v_asset_reliability").select("*").eq("asset_id", currentAssetId).maybeSingle(),
+    sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,total_cost").eq("asset_id", currentAssetId).order("created_at",{ascending:false}),
+  ]);
+  if(error || !a){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Asset not found.")}</div>`; return; }
+  const totalCost = (wos||[]).reduce((s,w)=>s+Number(w.total_cost||0),0);
+
+  document.getElementById("content").innerHTML = `
+    <div class="panel asset-detail">
+      <h2>${esc(a.asset_code)} — ${esc(a.name)}</h2>
+      <div class="sub">${esc(a.category||"")} ${a.manufacturer?("· "+esc(a.manufacturer)):""} ${a.model?("· "+esc(a.model)):""}</div>
+      <div>${badge(a.status)} ${badge(a.criticality)}</div>
+      <div class="statgrid">
+        <div class="s"><div class="l">Failures logged</div><div class="v">${rel?.failure_count ?? 0}</div></div>
+        <div class="s"><div class="l">Avg MTTR</div><div class="v">${rel?.mttr_hours!=null?Number(rel.mttr_hours).toFixed(1)+"h":"—"}</div></div>
+        <div class="s"><div class="l">Total downtime</div><div class="v">${rel?.total_downtime_hours!=null?Number(rel.total_downtime_hours).toFixed(1)+"h":"—"}</div></div>
+        <div class="s"><div class="l">Total maint. cost</div><div class="v">${fmtMoney(totalCost)}</div></div>
+      </div>
+      <div class="frow2">
+        <div><label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px">QR Code (asset code)</label><canvas id="qrCanvas"></canvas></div>
+        <div>
+          <label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px">Details</label>
+          <div style="font-size:13px;color:var(--muted);line-height:1.9">
+            Department: ${esc(a.department||"—")}<br>
+            Production line: ${esc(a.production_line||"—")}<br>
+            Installed: ${a.installation_date||"—"}
+          </div>
+        </div>
+      </div>
+      <h3 style="font-size:13px;margin:18px 0 6px">Work Order History</h3>
+      ${woTable(wos||[])}
+      ${isManager()?`<button class="btn sec" style="margin-top:14px" onclick="navigate('assets-edit','${a.id}')">Edit Asset</button>`:''}
+      <button class="btn sec" style="margin-top:14px;margin-left:8px" onclick="navigate('assets')">Back</button>
+    </div>`;
+
+  if(window.QRCode){
+    QRCode.toCanvas(document.getElementById("qrCanvas"), a.qr_code_value || a.asset_code, { width: 140 }, ()=>{});
+  }
+}
+
 /* ── Work Orders list ──────────────────────────────────────────── */
 async function renderWorkOrders(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const { data, error } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false});
+  const { data, error } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,total_cost,assets(name)").order("created_at",{ascending:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__woCache = data||[];
   document.getElementById("content").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>Work Orders (${(data||[]).length})</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
+      <div class="ph"><h3>Work Orders (${(data||[]).length})</h3>
+        <div style="display:flex;gap:8px">
+          <button class="btn sec" onclick="exportWoCsv()">Export CSV</button>
+          <button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>
+        </div>
+      </div>
       <div class="pb">${woTable(data||[])}</div>
     </div>`;
+}
+function exportWoCsv(){
+  exportCsv("work_orders.csv", window.__woCache||[], [
+    {label:"WO #",key:"wo_number"},{label:"Asset",get:r=>r.assets?.name||""},{label:"Title",key:"title"},
+    {label:"Type",key:"work_type"},{label:"Priority",key:"priority"},{label:"Status",key:"status"},
+    {label:"Total Cost",key:"total_cost"},{label:"Created",key:"created_at"},
+  ]);
 }
 
 async function renderReportBreakdown(){
@@ -526,12 +681,15 @@ async function logStatus(woId, fromStatus, toStatus, note){
 
 async function renderWoDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: wo, error }, { data: techs }] = await Promise.all([
+  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }] = await Promise.all([
     sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name)").eq("id", currentWoId).single(),
     sb.from("profiles").select("id,full_name,role").eq("is_active", true).order("full_name"),
+    sb.from("spare_parts").select("id,part_code,name,stock_quantity,unit_cost").order("name"),
+    sb.from("work_order_parts").select("id,quantity,unit_cost_at_time,spare_parts(name,part_code)").eq("work_order_id", currentWoId),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
   const techOptions = (techs||[]).map(t=>`<option value="${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("");
+  const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
 
   const steps = [
     ["failure_at","Failure started"],
@@ -566,6 +724,15 @@ async function renderWoDetail(){
       </ul>
 
       <div class="actionbar" id="woActions"></div>
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Parts used</h3>
+      <div class="frow2">
+        <select id="wd_part">${partOptions || '<option value="">No parts in inventory yet</option>'}</select>
+        <div style="display:flex;gap:8px"><input id="wd_part_qty" type="number" min="0.01" step="0.01" value="1" style="width:90px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px"><button class="btn sec" type="button" onclick="consumePart()" ${canManageInventory()?"":"disabled"}>Add Part</button></div>
+      </div>
+      <table style="margin-top:8px"><thead><tr><th>Part</th><th>Qty</th><th>Unit Cost</th></tr></thead><tbody>
+        ${(usedParts||[]).map(p=>`<tr><td>${esc(p.spare_parts?.part_code)} — ${esc(p.spare_parts?.name)}</td><td>${p.quantity}</td><td>${fmtMoney(p.unit_cost_at_time)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--muted)">No parts recorded yet.</td></tr>'}
+      </tbody></table>
 
       <h3 style="font-size:13px;margin:18px 0 6px">Costs</h3>
       <div class="costgrid">
@@ -636,6 +803,21 @@ async function assignTech(){
   navigate("wo-detail", currentWoId);
 }
 
+async function consumePart(){
+  const partId = document.getElementById("wd_part").value;
+  const qty = Number(document.getElementById("wd_part_qty").value);
+  if(!partId || !qty || qty<=0) return;
+  const { data: part, error: pErr } = await sb.from("spare_parts").select("*").eq("id", partId).single();
+  if(pErr || !part){ alert(pErr?.message||"Part not found"); return; }
+  const { error: e1 } = await sb.from("work_order_parts").insert({ work_order_id: currentWoId, part_id: partId, quantity: qty, unit_cost_at_time: part.unit_cost||0 });
+  if(e1){ alert(e1.message); return; }
+  await sb.from("spare_parts").update({ stock_quantity: Number(part.stock_quantity||0) - qty }).eq("id", partId);
+  await sb.from("stock_transactions").insert({ part_id: partId, txn_type:"issue", quantity: -qty, reference_work_order_id: currentWoId, created_by: session?.user?.id||null });
+  const { data: wo } = await sb.from("work_orders").select("parts_cost").eq("id", currentWoId).single();
+  await sb.from("work_orders").update({ parts_cost: Number(wo?.parts_cost||0) + qty*Number(part.unit_cost||0) }).eq("id", currentWoId);
+  navigate("wo-detail", currentWoId);
+}
+
 async function saveWoFields(){
   const errEl = document.getElementById("wd_err");
   errEl.textContent = "";
@@ -649,6 +831,288 @@ async function saveWoFields(){
   const { error } = await sb.from("work_orders").update(patch).eq("id", currentWoId);
   if(error){ errEl.textContent = error.message; return; }
   navigate("wo-detail", currentWoId);
+}
+
+/* ── PM Plans ───────────────────────────────────────────────────── */
+async function renderPmPlans(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("pm_plans").select("*, assets(name,asset_code)").order("next_due_at", {nullsFirst:false});
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const now = new Date();
+  const due = (data||[]).filter(p=>p.is_active && p.next_due_at && new Date(p.next_due_at) <= now);
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>PM Plans (${(data||[]).length})</h3>
+        <div style="display:flex;gap:8px">
+          ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()">Generate Due Work Orders (${due.length} due)</button>`:''}
+          ${isManager()?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
+        </div>
+      </div>
+      <div class="pb">
+        ${(data||[]).length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Trigger</th><th>Next Due</th><th>Active</th><th></th></tr></thead><tbody>
+          ${data.map(p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button>`:''}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No PM plans yet. Create one from an asset's category of recurring maintenance.</div>`}
+      </div>
+    </div>`;
+}
+
+async function generateDueWorkOrders(){
+  const now = new Date();
+  const { data: due, error } = await sb.from("pm_plans").select("*").eq("is_active", true).lte("next_due_at", now.toISOString());
+  if(error){ alert(error.message); return; }
+  if(!due || !due.length){ alert("No PM plans are due right now."); return; }
+  let created = 0;
+  for(const plan of due){
+    const nowIso2 = nowIso();
+    const { error: e1 } = await sb.from("work_orders").insert({
+      asset_id: plan.asset_id, pm_plan_id: plan.id, work_type: "preventive", origin: "pm_schedule",
+      status: "open", priority: "medium", title: "PM: "+plan.name,
+      description: plan.description||null, reported_by: session?.user?.id||null,
+      failure_at: nowIso2, detected_at: nowIso2,
+    });
+    if(e1) continue;
+    created++;
+    let nextDue = null;
+    if(plan.trigger_type==="calendar" && plan.interval_days){
+      const d = new Date(plan.next_due_at || now); d.setDate(d.getDate()+Number(plan.interval_days)); nextDue = d.toISOString();
+    }
+    await sb.from("pm_plans").update({ last_generated_at: nowIso2, next_due_at: nextDue }).eq("id", plan.id);
+  }
+  alert(created+" work order(s) generated from due PM plans.");
+  navigate("pm-plans");
+}
+
+async function renderPmPlanForm(planId){
+  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage PM plans.</div>`; return; }
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: assets }, planRes] = await Promise.all([
+    sb.from("assets").select("id,asset_code,name").order("asset_code"),
+    planId ? sb.from("pm_plans").select("*").eq("id", planId).single() : Promise.resolve({data:null}),
+  ]);
+  const p = planRes.data || {};
+  document.getElementById("content").innerHTML = `
+    <form class="panel card" onsubmit="submitPmPlan(event, ${planId?`'${planId}'`:null})">
+      <div class="ph"><h3>${planId?"Edit":"New"} PM Plan</h3></div>
+      <div class="pb" style="padding:18px">
+        <div class="frow"><label>Asset *</label>
+          <select id="p_asset" required>${(assets||[]).map(a=>`<option value="${a.id}" ${p.asset_id===a.id?"selected":""}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}</select>
+        </div>
+        <div class="frow"><label>Plan Name *</label><input id="p_name" required value="${esc(p.name||"")}" placeholder="e.g. Monthly lubrication"></div>
+        <div class="frow"><label>Description</label><textarea id="p_desc" rows="2">${esc(p.description||"")}</textarea></div>
+        <div class="frow2">
+          <div class="frow"><label>Trigger Type</label>
+            <select id="p_trigger">
+              <option value="calendar" ${p.trigger_type==="calendar"?"selected":""}>Calendar</option>
+              <option value="meter" ${p.trigger_type==="meter"?"selected":""}>Meter</option>
+              <option value="production_cycle" ${p.trigger_type==="production_cycle"?"selected":""}>Production Cycle</option>
+            </select>
+          </div>
+          <div class="frow"><label>Interval (days, for calendar)</label><input id="p_interval" type="number" value="${p.interval_days||30}"></div>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>Estimated Labor Hours</label><input id="p_labor" type="number" step="0.1" value="${p.estimated_labor_hours||""}"></div>
+          <div class="frow"><label>Next Due</label><input id="p_next_due" type="datetime-local" value="${p.next_due_at?p.next_due_at.slice(0,16):""}"></div>
+        </div>
+        <div class="frow"><label><input type="checkbox" id="p_active" ${p.is_active!==false?"checked":""} style="width:auto;display:inline-block;margin-right:6px">Active</label></div>
+        <div class="ferr" id="p_err"></div>
+        <button class="btn" type="submit">Save PM Plan</button>
+        <button class="btn sec" type="button" onclick="navigate('pm-plans')" style="margin-left:8px">Cancel</button>
+      </div>
+    </form>`;
+}
+
+async function submitPmPlan(e, planId){
+  e.preventDefault();
+  const errEl = document.getElementById("p_err");
+  errEl.textContent = "";
+  const nextDueRaw = document.getElementById("p_next_due").value;
+  const payload = {
+    asset_id: document.getElementById("p_asset").value,
+    name: document.getElementById("p_name").value.trim(),
+    description: document.getElementById("p_desc").value.trim()||null,
+    trigger_type: document.getElementById("p_trigger").value,
+    interval_days: Number(document.getElementById("p_interval").value)||null,
+    estimated_labor_hours: Number(document.getElementById("p_labor").value)||null,
+    next_due_at: nextDueRaw ? new Date(nextDueRaw).toISOString() : null,
+    is_active: document.getElementById("p_active").checked,
+  };
+  const { error } = planId
+    ? await sb.from("pm_plans").update(payload).eq("id", planId)
+    : await sb.from("pm_plans").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("pm-plans");
+}
+
+/* ── Inventory: Spare Parts + Vendors ───────────────────────────── */
+async function renderInventory(){
+  document.getElementById("content").innerHTML = `
+    <div class="tabbar">
+      <button class="tabbtn ${invTab==='parts'?'active':''}" onclick="invTab='parts';renderInventory()">Spare Parts</button>
+      <button class="tabbtn ${invTab==='vendors'?'active':''}" onclick="invTab='vendors';renderInventory()">Vendors</button>
+    </div>
+    <div id="invBody" style="padding-top:14px"><div class="empty">Loading…</div></div>`;
+  if(invTab==="parts") await renderSpareParts();
+  else await renderVendors();
+}
+
+async function renderSpareParts(){
+  const { data, error } = await sb.from("spare_parts").select("*, vendors(name)").order("name");
+  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const canWrite = canManageInventory();
+  document.getElementById("invBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Spare Parts (${(data||[]).length})</h3>${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}</div>
+      <div class="pb" id="partFormBox"></div>
+      <div class="pb">
+        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th></tr></thead><tbody>
+          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
+      </div>
+    </div>`;
+}
+
+async function showAddPartForm(){
+  const { data: vendors } = await sb.from("vendors").select("id,name").order("name");
+  document.getElementById("partFormBox").innerHTML = `
+    <form class="card" style="padding:14px 18px" onsubmit="submitAddPart(event)">
+      <div class="frow3">
+        <div class="frow"><label>Part Code *</label><input id="sp_code" required></div>
+        <div class="frow"><label>Name *</label><input id="sp_name" required></div>
+        <div class="frow"><label>Unit</label><input id="sp_unit" value="pcs"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Opening Stock</label><input id="sp_stock" type="number" step="0.01" value="0"></div>
+        <div class="frow"><label>Reorder Level</label><input id="sp_reorder" type="number" step="0.01" value="0"></div>
+        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="0"></div>
+      </div>
+      <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></div>
+      <div class="ferr" id="sp_err"></div>
+      <button class="btn" type="submit">Save Part</button>
+    </form>`;
+}
+
+async function submitAddPart(e){
+  e.preventDefault();
+  const errEl = document.getElementById("sp_err");
+  const payload = {
+    part_code: document.getElementById("sp_code").value.trim(),
+    name: document.getElementById("sp_name").value.trim(),
+    unit: document.getElementById("sp_unit").value.trim()||"pcs",
+    stock_quantity: Number(document.getElementById("sp_stock").value)||0,
+    reorder_level: Number(document.getElementById("sp_reorder").value)||0,
+    unit_cost: Number(document.getElementById("sp_cost").value)||0,
+    preferred_vendor_id: document.getElementById("sp_vendor").value||null,
+  };
+  const { error } = await sb.from("spare_parts").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  renderInventory();
+}
+
+async function renderVendors(){
+  const { data, error } = await sb.from("vendors").select("*").order("name");
+  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const canWrite = isManager();
+  document.getElementById("invBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Vendors (${(data||[]).length})</h3>${canWrite?`<button class="btn" onclick="showAddVendorForm()">+ Add Vendor</button>`:''}</div>
+      <div class="pb" id="vendorFormBox"></div>
+      <div class="pb">
+        ${(data||[]).length ? `<table><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th></tr></thead><tbody>
+          ${data.map(v=>`<tr><td>${esc(v.name)}</td><td>${esc(v.contact_name||"—")}</td><td>${esc(v.phone||"—")}</td><td>${esc(v.email||"—")}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No vendors yet.</div>`}
+      </div>
+    </div>`;
+}
+
+function showAddVendorForm(){
+  document.getElementById("vendorFormBox").innerHTML = `
+    <form class="card" style="padding:14px 18px" onsubmit="submitAddVendor(event)">
+      <div class="frow2">
+        <div class="frow"><label>Vendor Name *</label><input id="v_name" required></div>
+        <div class="frow"><label>Contact Name</label><input id="v_contact"></div>
+      </div>
+      <div class="frow2">
+        <div class="frow"><label>Phone</label><input id="v_phone"></div>
+        <div class="frow"><label>Email</label><input id="v_email" type="email"></div>
+      </div>
+      <div class="frow"><label>Address</label><input id="v_address"></div>
+      <div class="ferr" id="v_err"></div>
+      <button class="btn" type="submit">Save Vendor</button>
+    </form>`;
+}
+
+async function submitAddVendor(e){
+  e.preventDefault();
+  const errEl = document.getElementById("v_err");
+  const payload = {
+    name: document.getElementById("v_name").value.trim(),
+    contact_name: document.getElementById("v_contact").value.trim()||null,
+    phone: document.getElementById("v_phone").value.trim()||null,
+    email: document.getElementById("v_email").value.trim()||null,
+    address: document.getElementById("v_address").value.trim()||null,
+  };
+  const { error } = await sb.from("vendors").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  renderVendors();
+}
+
+/* ── Locations ──────────────────────────────────────────────────── */
+async function renderLocations(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("locations").select("*, parent:parent_id(name)").order("code");
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Locations (${(data||[]).length})</h3>${isManager()?`<button class="btn" onclick="navigate('locations-new')">+ New Location</button>`:''}</div>
+      <div class="pb">
+        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Parent</th><th>Description</th><th></th></tr></thead><tbody>
+          ${data.map(l=>`<tr><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td>${esc(l.parent?.name||"—")}</td><td>${esc(l.description||"—")}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('locations-edit','${l.id}')">Edit</button>`:''}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No locations yet (functional locations — independent of the physical asset, SAP-PM style).</div>`}
+      </div>
+    </div>`;
+}
+
+async function renderLocationForm(locId){
+  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage locations.</div>`; return; }
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: all }, locRes] = await Promise.all([
+    sb.from("locations").select("id,name"),
+    locId ? sb.from("locations").select("*").eq("id", locId).single() : Promise.resolve({data:null}),
+  ]);
+  const l = locRes.data || {};
+  document.getElementById("content").innerHTML = `
+    <form class="panel card" onsubmit="submitLocation(event, ${locId?`'${locId}'`:null})">
+      <div class="ph"><h3>${locId?"Edit":"New"} Location</h3></div>
+      <div class="pb" style="padding:18px">
+        <div class="frow2">
+          <div class="frow"><label>Code *</label><input id="l_code" required value="${esc(l.code||"")}"></div>
+          <div class="frow"><label>Name *</label><input id="l_name" required value="${esc(l.name||"")}"></div>
+        </div>
+        <div class="frow"><label>Parent Location</label>
+          <select id="l_parent"><option value="">— None —</option>${(all||[]).filter(x=>x.id!==locId).map(x=>`<option value="${x.id}" ${l.parent_id===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
+        </div>
+        <div class="frow"><label>Description</label><textarea id="l_desc" rows="2">${esc(l.description||"")}</textarea></div>
+        <div class="ferr" id="l_err"></div>
+        <button class="btn" type="submit">Save Location</button>
+        <button class="btn sec" type="button" onclick="navigate('locations')" style="margin-left:8px">Cancel</button>
+      </div>
+    </form>`;
+}
+
+async function submitLocation(e, locId){
+  e.preventDefault();
+  const errEl = document.getElementById("l_err");
+  const payload = {
+    code: document.getElementById("l_code").value.trim(),
+    name: document.getElementById("l_name").value.trim(),
+    parent_id: document.getElementById("l_parent").value||null,
+    description: document.getElementById("l_desc").value.trim()||null,
+  };
+  const { error } = locId
+    ? await sb.from("locations").update(payload).eq("id", locId)
+    : await sb.from("locations").insert(payload);
+  if(error){ errEl.textContent = error.message; return; }
+  navigate("locations");
 }
 
 /* ── Admin · Users ──────────────────────────────────────────────── */
