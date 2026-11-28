@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import type { Asset } from '../types/database'
 
@@ -19,7 +20,10 @@ export default function Assets() {
 
   return (
     <div style={{ padding: 24 }}>
-      <h1>Assets</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1>Assets</h1>
+        <Link to="/assets/new"><button>+ Add Asset</button></Link>
+      </div>
       {loading ? (
         <p>Loading…</p>
       ) : assets.length === 0 ? (

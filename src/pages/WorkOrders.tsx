@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { supabase } from '../lib/supabaseClient'
 import type { WorkOrder } from '../types/database'
 
@@ -19,7 +20,10 @@ export default function WorkOrders() {
 
   return (
     <div style={{ padding: 24 }}>
-      <h1>Work Orders</h1>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <h1>Work Orders</h1>
+        <Link to="/work-orders/new"><button>+ Report Breakdown</button></Link>
+      </div>
       {loading ? (
         <p>Loading…</p>
       ) : orders.length === 0 ? (

@@ -4,7 +4,9 @@ import Layout from './components/Layout'
 import Login from './pages/Login'
 import Dashboard from './pages/Dashboard'
 import Assets from './pages/Assets'
+import AddAsset from './pages/AddAsset'
 import WorkOrders from './pages/WorkOrders'
+import ReportBreakdown from './pages/ReportBreakdown'
 
 function ProtectedRoutes() {
   const { session, loading } = useAuth()
@@ -22,7 +24,9 @@ export default function App() {
           <Route element={<ProtectedRoutes />}>
             <Route path="/" element={<Dashboard />} />
             <Route path="/assets" element={<Assets />} />
+            <Route path="/assets/new" element={<AddAsset />} />
             <Route path="/work-orders" element={<WorkOrders />} />
+            <Route path="/work-orders/new" element={<ReportBreakdown />} />
           </Route>
         </Routes>
       </AuthProvider>
