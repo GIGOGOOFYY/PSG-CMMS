@@ -304,6 +304,7 @@ function NAV(){
     {id:"locations", label:"Locations"},
   ];
   n.push({id:"reports", label:"Reports"});
+  n.push({id:"statistics", label:"Statistics"});
   if(isAdmin()) n.push({id:"admin-users", label:"Admin · Users"});
   return n;
 }
@@ -342,6 +343,7 @@ function navigate(r, param){
   else if(r==="pm-plans-edit") renderPmPlanForm(currentPmId);
   else if(r==="inventory") renderInventory();
   else if(r==="reports") renderReports();
+  else if(r==="statistics") renderStatistics();
   else if(r==="locations") renderLocations();
   else if(r==="locations-new") renderLocationForm(null);
   else if(r==="locations-edit") renderLocationForm(param);
@@ -555,10 +557,11 @@ async function submitEditAsset(e){
 /* ── Asset detail (reliability, QR, cost, history) ─────────────── */
 async function renderAssetDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: a, error }, { data: rel }, { data: wos }] = await Promise.all([
+  const [{ data: a, error }, { data: rel }, { data: wos }, { data: downtimes }] = await Promise.all([
     sb.from("assets").select("*").eq("id", currentAssetId).single(),
     sb.from("v_asset_reliability").select("*").eq("asset_id", currentAssetId).maybeSingle(),
     sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,total_cost").eq("asset_id", currentAssetId).order("created_at",{ascending:false}),
+    sb.from("asset_downtime").select("*").eq("asset_id", currentAssetId).order("started_at",{ascending:false}),
   ]);
   if(error || !a){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Asset not found.")}</div>`; return; }
   const totalCost = (wos||[]).reduce((s,w)=>s+Number(w.total_cost||0),0);
@@ -591,6 +594,24 @@ async function renderAssetDetail(){
       </ul>
       ${isManager()?`<div style="display:flex;gap:8px"><input id="newAssetLink" placeholder="https://..." style="flex:1;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px"><button class="btn sec" type="button" onclick="addAssetLink()">Add Link</button></div>`:''}
 
+      <h3 style="font-size:13px;margin:18px 0 6px">Downtimes</h3>
+      <div class="frow3" style="display:grid;grid-template-columns:1fr 1fr 1fr 1fr auto;gap:8px;align-items:end;margin-bottom:10px">
+        <div class="frow" style="margin:0"><label>Type</label><select id="dt_type"><option value="unplanned">Unplanned</option><option value="planned">Planned</option></select></div>
+        <div class="frow" style="margin:0"><label>Started</label><input id="dt_started" type="datetime-local"></div>
+        <div class="frow" style="margin:0;grid-column:span 2"><label>Reason</label><input id="dt_reason" placeholder="Why the asset went down"></div>
+        <button class="btn sec" type="button" onclick="logDowntimeStart()">Log Downtime</button>
+      </div>
+      <table><thead><tr><th>Started</th><th>Ended</th><th>Duration</th><th>Type</th><th>Reason</th><th></th></tr></thead><tbody>
+        ${(downtimes||[]).map(d=>`<tr>
+          <td>${fmtDt(d.started_at)}</td>
+          <td>${d.ended_at?fmtDt(d.ended_at):'<span class="badge b-open">ongoing</span>'}</td>
+          <td>${d.duration_hours!=null?Number(d.duration_hours).toFixed(1)+"h":"—"}</td>
+          <td>${badge(d.downtime_type)}</td>
+          <td>${esc(d.reason||"—")}</td>
+          <td>${!d.ended_at?`<button class="btn sec sm" onclick="endDowntime('${d.id}')">Mark Ended</button>`:''}</td>
+        </tr>`).join("") || '<tr><td colspan="6" style="color:var(--muted)">No downtime logged yet.</td></tr>'}
+      </tbody></table>
+
       <h3 style="font-size:13px;margin:18px 0 6px">Work Order History</h3>
       ${woTable(wos||[])}
       ${isManager()?`<button class="btn sec" style="margin-top:14px" onclick="navigate('assets-edit','${a.id}')">Edit Asset</button>`:''}
@@ -615,6 +636,25 @@ async function removeAssetLink(idx){
   const { data: a } = await sb.from("assets").select("manual_urls").eq("id", currentAssetId).single();
   const urls = (a?.manual_urls||[]).filter((_,i)=>i!==idx);
   await sb.from("assets").update({ manual_urls: urls }).eq("id", currentAssetId);
+  navigate("asset-detail", currentAssetId);
+}
+
+async function logDowntimeStart(){
+  const startedRaw = document.getElementById("dt_started").value;
+  const payload = {
+    asset_id: currentAssetId,
+    downtime_type: document.getElementById("dt_type").value,
+    started_at: startedRaw ? new Date(startedRaw).toISOString() : nowIso(),
+    reason: document.getElementById("dt_reason").value.trim()||null,
+    logged_by: session?.user?.id || null,
+  };
+  const { error } = await sb.from("asset_downtime").insert(payload);
+  if(error){ alert(error.message); return; }
+  navigate("asset-detail", currentAssetId);
+}
+async function endDowntime(id){
+  const { error } = await sb.from("asset_downtime").update({ ended_at: nowIso() }).eq("id", id);
+  if(error){ alert(error.message); return; }
   navigate("asset-detail", currentAssetId);
 }
 
@@ -707,15 +747,19 @@ async function logStatus(woId, fromStatus, toStatus, note){
 
 async function renderWoDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }] = await Promise.all([
+  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }] = await Promise.all([
     sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name)").eq("id", currentWoId).single(),
     sb.from("profiles").select("id,full_name,role").eq("is_active", true).order("full_name"),
     sb.from("spare_parts").select("id,part_code,name,stock_quantity,unit_cost").order("name"),
     sb.from("work_order_parts").select("id,quantity,unit_cost_at_time,spare_parts(name,part_code)").eq("work_order_id", currentWoId),
+    sb.from("work_order_labor").select("id,hours,hourly_rate,cost,note,logged_at,technician:technician_id(full_name)").eq("work_order_id", currentWoId).order("logged_at"),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
   const techOptions = (techs||[]).map(t=>`<option value="${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("");
+  const laborTechOptions = (techs||[]).map(t=>`<option value="${t.id}">${esc(t.full_name)}</option>`).join("");
   const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
+  const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
+  const laborTotalCost = (laborRows||[]).reduce((s,l)=>s+Number(l.cost||0),0);
 
   const steps = [
     ["failure_at","Failure started"],
@@ -759,6 +803,21 @@ async function renderWoDetail(){
       <table style="margin-top:8px"><thead><tr><th>Part</th><th>Qty</th><th>Unit Cost</th></tr></thead><tbody>
         ${(usedParts||[]).map(p=>`<tr><td>${esc(p.spare_parts?.part_code)} — ${esc(p.spare_parts?.name)}</td><td>${p.quantity}</td><td>${fmtMoney(p.unit_cost_at_time)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--muted)">No parts recorded yet.</td></tr>'}
       </tbody></table>
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Labor (per technician)</h3>
+      <div class="frow2">
+        <select id="wd_labor_tech">${laborTechOptions || '<option value="">No technicians</option>'}</select>
+        <div style="display:flex;gap:8px">
+          <input id="wd_labor_hrs" type="number" min="0.1" step="0.1" value="1" style="width:80px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Hours">
+          <input id="wd_labor_rate" type="number" min="0" step="0.01" style="width:90px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Rate/hr">
+          <input id="wd_labor_note" style="flex:1;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Note (optional)">
+          <button class="btn sec" type="button" onclick="addLaborEntry()">Add Time</button>
+        </div>
+      </div>
+      <table style="margin-top:8px"><thead><tr><th>Technician</th><th>Hours</th><th>Rate</th><th>Cost</th><th>Note</th><th>Logged</th><th></th></tr></thead><tbody>
+        ${(laborRows||[]).map(l=>`<tr><td>${esc(l.technician?.full_name||"—")}</td><td>${l.hours}</td><td>${l.hourly_rate!=null?fmtMoney(l.hourly_rate):"—"}</td><td>${fmtMoney(l.cost)}</td><td>${esc(l.note||"—")}</td><td>${fmtDt(l.logged_at)}</td><td>${isManager()?`<button class="btn sec sm" onclick="removeLaborEntry('${l.id}')">Remove</button>`:''}</td></tr>`).join("") || '<tr><td colspan="7" style="color:var(--muted)">No labor entries yet.</td></tr>'}
+      </tbody></table>
+      ${laborRows&&laborRows.length?`<div class="sub" style="margin-top:6px">Logged total: ${laborTotalHours.toFixed(1)}h · ${fmtMoney(laborTotalCost)}</div>`:''}
 
       <h3 style="font-size:13px;margin:18px 0 6px">Costs</h3>
       <div class="costgrid">
@@ -844,6 +903,26 @@ async function consumePart(){
   await sb.from("stock_transactions").insert({ part_id: partId, txn_type:"issue", quantity: -qty, reference_work_order_id: currentWoId, created_by: session?.user?.id||null });
   const { data: wo } = await sb.from("work_orders").select("parts_cost").eq("id", currentWoId).single();
   await sb.from("work_orders").update({ parts_cost: Number(wo?.parts_cost||0) + qty*Number(part.unit_cost||0) }).eq("id", currentWoId);
+  navigate("wo-detail", currentWoId);
+}
+
+async function addLaborEntry(){
+  const techId = document.getElementById("wd_labor_tech").value || null;
+  const hours = Number(document.getElementById("wd_labor_hrs").value);
+  const rate = document.getElementById("wd_labor_rate").value ? Number(document.getElementById("wd_labor_rate").value) : null;
+  if(!hours || hours<=0){ alert("Enter hours worked."); return; }
+  const payload = {
+    work_order_id: currentWoId, technician_id: techId, hours, hourly_rate: rate,
+    note: document.getElementById("wd_labor_note").value.trim()||null,
+    created_by: session?.user?.id || null,
+  };
+  const { error } = await sb.from("work_order_labor").insert(payload);
+  if(error){ alert(error.message); return; }
+  navigate("wo-detail", currentWoId);
+}
+async function removeLaborEntry(id){
+  const { error } = await sb.from("work_order_labor").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
   navigate("wo-detail", currentWoId);
 }
 
@@ -1203,6 +1282,78 @@ async function renderReports(){
   } else {
     document.querySelector(".chart-box .cwrap").innerHTML = `<div class="empty">No cost data yet.</div>`;
   }
+}
+
+/* ── Statistics (date-range grouped-by breakdowns) ──────────────── */
+function statDefaultRange(){
+  const to = new Date();
+  const from = new Date(to.getTime() - 30*24*3600000);
+  return { from: from.toISOString().slice(0,10), to: to.toISOString().slice(0,10) };
+}
+async function renderStatistics(){
+  const range = window.__statRange || statDefaultRange();
+  window.__statRange = range;
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Statistics</h3></div>
+      <div class="pb" style="padding:16px 18px">
+        <div class="frow2">
+          <div class="frow"><label>From</label><input id="stat_from" type="date" value="${range.from}"></div>
+          <div class="frow"><label>To</label><input id="stat_to" type="date" value="${range.to}"></div>
+        </div>
+        <button class="btn" onclick="applyStatRange()">Apply</button>
+      </div>
+    </div>
+    <div id="statBody"><div class="empty">Loading…</div></div>`;
+  await loadStatistics(range);
+}
+function applyStatRange(){
+  const from = document.getElementById("stat_from").value;
+  const to = document.getElementById("stat_to").value;
+  window.__statRange = { from, to };
+  loadStatistics(window.__statRange);
+}
+async function loadStatistics(range){
+  const box = document.getElementById("statBody");
+  box.innerHTML = `<div class="empty">Loading…</div>`;
+  const fromIso = new Date(range.from+"T00:00:00").toISOString();
+  const toIso = new Date(range.to+"T23:59:59").toISOString();
+  const { data, error } = await sb.from("work_orders")
+    .select("id,status,priority,work_type,detected_at,closed_at,assignee:assigned_to(full_name)")
+    .gte("detected_at", fromIso).lte("detected_at", toIso);
+  if(error){ box.innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const rows = data||[];
+  const overdueMs = { critical: 4*3600000, high: 24*3600000, medium: 72*3600000, low: 7*24*3600000 };
+  const closedRows = rows.filter(r=>r.closed_at);
+  const compliant = closedRows.filter(r=>{
+    const limit = overdueMs[r.priority]||overdueMs.medium;
+    return (new Date(r.closed_at) - new Date(r.detected_at)) <= limit;
+  });
+  const complianceRate = pct(compliant.length, closedRows.length);
+  const avgCycleDays = closedRows.length
+    ? closedRows.reduce((s,r)=>s+(new Date(r.closed_at)-new Date(r.detected_at)),0) / closedRows.length / 86400000
+    : null;
+
+  const byAssignee = {};
+  rows.forEach(r=>{ const k = r.assignee?.full_name || "Unassigned"; byAssignee[k]=(byAssignee[k]||0)+1; });
+  const byPriority = countBy(rows,"priority");
+  const byCategory = countBy(rows,"work_type");
+
+  box.innerHTML = `
+    <div class="kpi-row">
+      <div class="kpi"><div class="kl">Count</div><div class="kv">${rows.length}</div></div>
+      <div class="kpi"><div class="kl">Compliant</div><div class="kv">${compliant.length}</div><div class="ku">of ${closedRows.length} closed</div></div>
+      <div class="kpi"><div class="kl">Avg Cycle Time</div><div class="kv">${avgCycleDays==null?"—":avgCycleDays.toFixed(1)}</div><div class="ku">days (closed WOs)</div></div>
+      <div class="kpi"><div class="kl">Compliance Rate</div><div class="kv">${complianceRate==null?"—":complianceRate.toFixed(0)+"%"}</div></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>Grouped by Assigned To</h4><div class="cwrap"><canvas id="chStatAssignee"></canvas></div></div>
+      <div class="chart-box"><h4>Grouped by Priority</h4><div class="cwrap"><canvas id="chStatPriority"></canvas></div></div>
+      <div class="chart-box"><h4>Grouped by Category</h4><div class="cwrap"><canvas id="chStatCategory"></canvas></div></div>
+    </div>`;
+  drawPie("chStatAssignee", byAssignee);
+  drawPie("chStatPriority", byPriority);
+  drawPie("chStatCategory", byCategory);
 }
 
 /* ── Admin · Users ──────────────────────────────────────────────── */

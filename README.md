@@ -43,6 +43,10 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   auto-creates a profile row whenever an admin adds a user in Supabase Dashboard →
   Authentication → Users (default role `machine_operator`), and an RLS policy letting
   managers edit any profile's role/department/active-status (not just their own).
+- `0005_downtime_and_labor.sql` — adds `asset_downtime` (explicit downtime windows per
+  asset, optionally linked to a work order, with a generated `duration_hours` column) and
+  `work_order_labor` (one row per technician per work order, with a generated `cost` column
+  from hours × hourly_rate), both with RLS and PostgREST grants.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -137,6 +141,17 @@ npm run deploy
   detail page, for failure-pattern analysis later.
 - **Asset links/manuals** — paste a URL (CAD file, schematic, scanned manual, photo host) onto
   an asset's detail page; stored in the asset's existing `manual_urls` column.
+- **Asset downtime log** — a "Downtimes" section on each asset's detail page: log an unplanned
+  or planned downtime window (start time + reason) independent of any work order, and mark it
+  ended later. Duration is a generated column, so MTTR-style downtime totals don't require
+  digging through work order timestamps.
+- **Multi-person work order labor** — a "Labor" section on the work order detail page lets
+  more than one technician log hours (+ optional hourly rate, cost auto-computed) against the
+  same job, in addition to the existing single labor_hours/labor_cost quick-entry fields.
+- **Statistics page** — a date-range picker plus "grouped by" doughnut charts (Assigned To,
+  Priority, Category) and top-line numbers (Count, Compliant, Avg Cycle Time, Compliance Rate)
+  for work orders detected in the selected window. Compliance uses the same per-priority age
+  thresholds as the Reports page's overdue calculation.
 
 ## Known gaps / not yet built
 
