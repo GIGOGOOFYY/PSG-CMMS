@@ -64,6 +64,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Half Yearly=182, Yearly=365, and next_due_at is rolled forward from the tracker's original
   start date to the next occurrence on/after the import date, so nothing shows up "overdue"
   the moment it runs. Safe to re-run — both inserts skip rows that already exist.
+- `0009_wo_status_workflow.sql` — replaces the old coarse work order status list
+  (open/assigned/in_progress/on_hold/completed/closed/cancelled) with the real breakdown
+  workflow: **Open → Acknowledged → Repair started → Repair completed → Verified →
+  Production restarted → Closed** (On Hold / Cancelled still exist as side-states for the
+  existing "Put On Hold"/"Cancel" buttons). Every existing work order is re-classified from
+  its own timestamp chain (`acknowledged_at`, `repair_started_at`, … `closed_at`) rather than
+  a blind label rename, so each one lands on the status its own history already implies.
+  Rebuilds the `wo_status` enum and the `v_work_order_kpis` view that depends on it — not
+  safe to re-run as-is (rerunning would fail trying to recreate a type/column that already
+  exists), so only run it once.
 
 Run them in order, once each, in the Supabase SQL Editor.
 

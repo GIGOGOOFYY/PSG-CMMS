@@ -106,10 +106,12 @@ tr.rowlink:hover td{background:var(--panel2);cursor:pointer}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600}
 .b-open,.b-operational,.b-true,.b-purchase_receipt,.b-return{background:#e5f5ec;color:var(--green)}
-.b-assigned,.b-under_maintenance,.b-on_hold,.b-calendar{background:#fff3da;color:var(--amber)}
-.b-in_progress,.b-meter{background:#e3f2fd;color:var(--blue)}
+.b-acknowledged,.b-under_maintenance,.b-on_hold,.b-calendar{background:#fff3da;color:var(--amber)}
+.b-repair_started,.b-meter{background:#e3f2fd;color:var(--blue)}
+.b-repair_completed,.b-verified{background:#eaf4ff;color:#2f6fb0}
+.b-production_restarted{background:#eef7ea;color:#3d8b3d}
 .b-down,.b-critical,.b-cancelled,.b-false,.b-issue{background:#fde8e8;color:var(--danger)}
-.b-completed,.b-closed,.b-low,.b-decommissioned,.b-adjustment{background:#eee;color:var(--muted)}
+.b-closed,.b-low,.b-decommissioned,.b-adjustment{background:#eee;color:var(--muted)}
 .b-medium,.b-production_cycle{background:#fff3da;color:var(--amber)}
 .b-high{background:#ffe3d6;color:#c9602b}
 form.card{padding:18px;max-width:680px}
@@ -355,7 +357,7 @@ function navigate(r, param){
 async function renderDashboard(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const [{ data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs }] = await Promise.all([
-    sb.from("work_orders").select("id,status").in("status",["open","assigned","in_progress","on_hold"]),
+    sb.from("work_orders").select("id,status").not("status","in","(closed,cancelled)"),
     sb.from("v_work_order_kpis").select("*"),
     sb.from("assets").select("id,status,criticality"),
     sb.from("work_orders").select("id,asset_id,status,work_type,origin,closed_at,completed:repair_completed_at"),
@@ -370,7 +372,7 @@ async function renderDashboard(){
   const wos = allWOs||[];
   const pmCount = wos.filter(w=>w.origin==="pm_schedule").length;
   const plannedPct = pct(pmCount, wos.length);
-  const pmClosedPct = pct(wos.filter(w=>w.origin==="pm_schedule" && (w.status==="closed"||w.status==="completed")).length, pmCount);
+  const pmClosedPct = pct(wos.filter(w=>w.origin==="pm_schedule" && w.status==="closed").length, pmCount);
   const breakdownByAsset = {};
   wos.filter(w=>w.work_type==="corrective"||w.work_type==="emergency").forEach(w=>{ breakdownByAsset[w.asset_id]=(breakdownByAsset[w.asset_id]||0)+1; });
   const assetsWithBreakdown = Object.keys(breakdownByAsset).length;
@@ -950,12 +952,12 @@ function renderWoActions(wo){
   const box = document.getElementById("woActions");
   const btn = (label, fn, cls) => `<button class="btn ${cls||''}" onclick="${fn}">${label}</button>`;
   const acts = [];
-  if(!wo.acknowledged_at) acts.push(btn("Acknowledge", "advanceWo('acknowledged_at','assigned')"));
+  if(!wo.acknowledged_at) acts.push(btn("Acknowledge", "advanceWo('acknowledged_at','acknowledged')"));
   else if(!wo.arrived_at) acts.push(btn("Mark Arrived On-Site", "advanceWo('arrived_at',null)"));
-  else if(!wo.repair_started_at) acts.push(btn("Start Repair", "advanceWo('repair_started_at','in_progress')"));
-  else if(!wo.repair_completed_at) acts.push(btn("Complete Repair", "advanceWo('repair_completed_at','completed')"));
-  else if(!wo.verified_at) acts.push(btn("Verify / QA Sign-off", "advanceWo('verified_at',null)"));
-  else if(!wo.production_restart_at) acts.push(btn("Mark Production Restarted", "advanceWo('production_restart_at',null)"));
+  else if(!wo.repair_started_at) acts.push(btn("Start Repair", "advanceWo('repair_started_at','repair_started')"));
+  else if(!wo.repair_completed_at) acts.push(btn("Complete Repair", "advanceWo('repair_completed_at','repair_completed')"));
+  else if(!wo.verified_at) acts.push(btn("Verify / QA Sign-off", "advanceWo('verified_at','verified')"));
+  else if(!wo.production_restart_at) acts.push(btn("Mark Production Restarted", "advanceWo('production_restart_at','production_restarted')"));
   else if(!wo.closed_at) acts.push(btn("Close Work Order", "advanceWo('closed_at','closed')"));
   if(wo.status!=="closed" && wo.status!=="cancelled"){
     acts.push(btn(wo.status==="on_hold"?"Resume":"Put On Hold", "toggleHold()", "warn"));
@@ -974,9 +976,18 @@ async function advanceWo(field, newStatus){
   navigate("wo-detail", currentWoId);
 }
 
+function statusFromWo(wo){
+  if(wo.closed_at) return "closed";
+  if(wo.production_restart_at) return "production_restarted";
+  if(wo.verified_at) return "verified";
+  if(wo.repair_completed_at) return "repair_completed";
+  if(wo.repair_started_at) return "repair_started";
+  if(wo.acknowledged_at) return "acknowledged";
+  return "open";
+}
 async function toggleHold(){
-  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
-  const next = cur.status==="on_hold" ? "in_progress" : "on_hold";
+  const { data: cur } = await sb.from("work_orders").select("*").eq("id", currentWoId).single();
+  const next = cur.status==="on_hold" ? statusFromWo(cur) : "on_hold";
   await sb.from("work_orders").update({status:next}).eq("id", currentWoId);
   await logStatus(currentWoId, cur.status, next, null);
   navigate("wo-detail", currentWoId);
@@ -999,9 +1010,9 @@ async function deleteWorkOrder(){
 
 async function assignTech(){
   const val = document.getElementById("wd_assignee").value || null;
-  const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
+  const { data: cur } = await sb.from("work_orders").select("status,acknowledged_at").eq("id", currentWoId).single();
   const patch = { assigned_to: val };
-  if(val && cur.status==="open") patch.status = "assigned";
+  if(val && cur.status==="open"){ patch.status = "acknowledged"; if(!cur.acknowledged_at) patch.acknowledged_at = nowIso(); }
   await sb.from("work_orders").update(patch).eq("id", currentWoId);
   navigate("wo-detail", currentWoId);
 }
