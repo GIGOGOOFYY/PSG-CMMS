@@ -509,14 +509,10 @@ function assetForm(a, submitFn, title, cancelRoute){
 
         ${a.id ? `
         <h3 style="font-size:13px;margin:20px 0 6px">Nameplate / Equipment Photos</h3>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
-          Uploaded photos are stored in Supabase Storage and are visible to everyone once
-          the app is deployed — not just on this computer.
-        </div>
         <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px" id="nameplateGallery">
           ${(a.photo_urls||[]).length ? a.photo_urls.map((u,i)=>`
             <div style="position:relative">
-              <img src="${esc(u)}" style="width:110px;height:85px;object-fit:cover;border-radius:6px;border:1px solid #c7cfd6;cursor:pointer" onclick="window.open('${esc(u)}','_blank')">
+              <img src="${esc(u)}" style="width:110px;height:85px;object-fit:cover;border-radius:6px;border:1px solid #c7cfd6;cursor:pointer" onclick="showAssetPhotoPreview('${esc(u)}')">
               <button type="button" class="btn danger sm" style="position:absolute;top:2px;right:2px;padding:1px 6px;font-size:10px;line-height:1.6" onclick="removeAssetPhoto(${i})">✕</button>
             </div>`).join("") : `<div style="color:var(--muted);font-size:12.5px">No photos yet.</div>`}
         </div>
@@ -541,7 +537,20 @@ function renderEditAsset(){
   if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to edit assets.</div>`; return; }
   const a = assetsCache.find(x=>x.id===currentAssetId);
   if(!a){ navigate("assets"); return; }
-  document.getElementById("content").innerHTML = assetForm(a, "submitEditAsset", "Edit Asset — "+a.asset_code, "assets");
+  const lastPhoto = (a.photo_urls||[]).length ? a.photo_urls[a.photo_urls.length-1] : null;
+  document.getElementById("content").innerHTML = `
+    <div style="display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap">
+      <div style="flex:1;min-width:300px">${assetForm(a, "submitEditAsset", "Edit Asset — "+a.asset_code, "assets")}</div>
+      <div class="panel" id="assetPhotoPreviewBox" style="flex:1;min-width:300px;padding:16px;text-align:center">
+        ${lastPhoto
+          ? `<img id="assetPhotoPreviewImg" src="${esc(lastPhoto)}" style="max-width:100%;max-height:520px;border-radius:8px;object-fit:contain">`
+          : `<div style="min-height:300px;display:flex;align-items:center;justify-content:center;color:var(--muted);font-size:13px">No nameplate photo uploaded yet</div>`}
+      </div>
+    </div>`;
+}
+function showAssetPhotoPreview(url){
+  const box = document.getElementById("assetPhotoPreviewBox");
+  if(box) box.innerHTML = `<img id="assetPhotoPreviewImg" src="${esc(url)}" style="max-width:100%;max-height:520px;border-radius:8px;object-fit:contain">`;
 }
 
 function readAssetForm(){
