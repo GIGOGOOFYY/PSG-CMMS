@@ -506,6 +506,28 @@ function assetForm(a, submitFn, title, cancelRoute){
         <div class="ferr" id="a_err"></div>
         <button class="btn" type="submit">Save Asset</button>
         <button class="btn sec" type="button" onclick="navigate('${cancelRoute}')" style="margin-left:8px">Cancel</button>
+
+        ${a.id ? `
+        <h3 style="font-size:13px;margin:20px 0 6px">Nameplate / Equipment Photos</h3>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">
+          Uploaded photos are stored in Supabase Storage and are visible to everyone once
+          the app is deployed — not just on this computer.
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px" id="nameplateGallery">
+          ${(a.photo_urls||[]).length ? a.photo_urls.map((u,i)=>`
+            <div style="position:relative">
+              <img src="${esc(u)}" style="width:110px;height:85px;object-fit:cover;border-radius:6px;border:1px solid #c7cfd6;cursor:pointer" onclick="window.open('${esc(u)}','_blank')">
+              <button type="button" class="btn danger sm" style="position:absolute;top:2px;right:2px;padding:1px 6px;font-size:10px;line-height:1.6" onclick="removeAssetPhoto(${i})">✕</button>
+            </div>`).join("") : `<div style="color:var(--muted);font-size:12.5px">No photos yet.</div>`}
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          <input type="file" id="a_photo_file" accept="image/*">
+          <button class="btn sec" type="button" onclick="uploadAssetPhoto()">Upload Photo</button>
+        </div>
+        <div class="ferr" id="a_photo_err" style="margin-top:6px"></div>
+        ` : `
+        <div style="margin-top:20px;font-size:12px;color:var(--muted)">Save the asset first, then come back here to add nameplate photos.</div>
+        `}
       </div>
     </form>`;
 }
@@ -543,6 +565,33 @@ async function submitAddAsset(e){
   const { error } = await sb.from("assets").insert(readAssetForm());
   if(error){ errEl.textContent = error.message; return; }
   navigate("assets");
+}
+
+async function uploadAssetPhoto(){
+  const errEl = document.getElementById("a_photo_err");
+  errEl.textContent = "";
+  const fileInput = document.getElementById("a_photo_file");
+  const file = fileInput.files[0];
+  if(!file){ errEl.textContent = "Choose an image file first."; return; }
+  if(!file.type.startsWith("image/")){ errEl.textContent = "Please choose an image file."; return; }
+  const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g,"_");
+  const path = `${currentAssetId}/${Date.now()}-${safeName}`;
+  const { error: upErr } = await sb.storage.from("asset-photos").upload(path, file, { upsert: false });
+  if(upErr){ errEl.textContent = upErr.message; return; }
+  const { data: pub } = sb.storage.from("asset-photos").getPublicUrl(path);
+  const { data: cur } = await sb.from("assets").select("photo_urls").eq("id", currentAssetId).single();
+  const urls = (cur?.photo_urls||[]).concat([pub.publicUrl]);
+  const { error: updErr } = await sb.from("assets").update({ photo_urls: urls }).eq("id", currentAssetId);
+  if(updErr){ errEl.textContent = updErr.message; return; }
+  const a = assetsCache.find(x=>x.id===currentAssetId); if(a) a.photo_urls = urls;
+  navigate("assets-edit", currentAssetId);
+}
+async function removeAssetPhoto(idx){
+  const { data: cur } = await sb.from("assets").select("photo_urls").eq("id", currentAssetId).single();
+  const urls = (cur?.photo_urls||[]).filter((_,i)=>i!==idx);
+  await sb.from("assets").update({ photo_urls: urls }).eq("id", currentAssetId);
+  const a = assetsCache.find(x=>x.id===currentAssetId); if(a) a.photo_urls = urls;
+  navigate("assets-edit", currentAssetId);
 }
 
 async function submitEditAsset(e){
@@ -588,6 +637,12 @@ async function renderAssetDetail(){
           </div>
         </div>
       </div>
+      <h3 style="font-size:13px;margin:18px 0 6px">Nameplate / Equipment Photos</h3>
+      <div style="display:flex;flex-wrap:wrap;gap:10px;margin-bottom:10px">
+        ${(a.photo_urls||[]).length ? a.photo_urls.map(u=>`<img src="${esc(u)}" style="width:110px;height:85px;object-fit:cover;border-radius:6px;border:1px solid #c7cfd6;cursor:pointer" onclick="window.open('${esc(u)}','_blank')">`).join("") : `<div style="color:var(--muted);font-size:12.5px">No photos yet.</div>`}
+      </div>
+      ${isManager()?`<div style="font-size:11.5px;color:var(--muted);margin-bottom:18px">Manage photos from <a href="#" onclick="navigate('assets-edit','${a.id}');return false">Edit Asset</a>.</div>`:''}
+
       <h3 style="font-size:13px;margin:18px 0 6px">Links & Manuals (CAD, schematics, scanned docs — paste any URL)</h3>
       <ul style="margin-bottom:8px">
         ${(a.manual_urls||[]).length ? a.manual_urls.map((u,i)=>`<li style="margin-bottom:4px"><a href="${esc(u)}" target="_blank" rel="noopener">${esc(u)}</a> ${isManager()?`<button class="btn sec sm" onclick="removeAssetLink(${i})" style="margin-left:6px">Remove</button>`:''}</li>`).join("") : `<li style="color:var(--muted);list-style:none">No links added yet.</li>`}

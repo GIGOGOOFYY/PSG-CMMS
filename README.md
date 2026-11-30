@@ -50,6 +50,9 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
 - `0006_wo_delete_policy.sql` — adds a delete policy on `work_orders` restricted to
   `super_admin`/`management` (there was none before — RLS enabled with no policy means
   nobody could delete a work order, at any role).
+- `0007_asset_photos_storage.sql` — creates a public Supabase Storage bucket
+  (`asset-photos`) for nameplate/equipment photos, with policies so anyone can view a photo
+  by URL but only managers and above can upload/replace/delete one.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -142,6 +145,11 @@ npm run deploy
 - **Delete Work Order** — super_admin/management only, on the work order detail page. Unlike
   Cancel (which just sets status to `cancelled` and keeps the record), this permanently
   removes the row and its parts/labor/status-log history.
+- **Nameplate / equipment photos** — upload photos of an asset from the Edit Asset form
+  (managers and above); they're stored in the `asset-photos` Supabase Storage bucket (public
+  read) and shown as a gallery there and on the asset's detail page. Because they're hosted in
+  Supabase Storage rather than referenced from whoever's computer picked the file, every user
+  sees them once the app is deployed — not just the person who uploaded them.
 - **Auto-logout** — signs out automatically after 20 minutes of no mouse/keyboard/scroll activity.
 - **Asset detail page** — click any asset for its QR code (encodes the asset code — print/scan
   with any phone camera), reliability stats (failure count, avg MTTR, total downtime) from
