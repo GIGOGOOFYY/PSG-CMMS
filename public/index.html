@@ -833,6 +833,7 @@ async function renderWoDetail(){
       <div class="ferr" id="wd_err"></div>
       <button class="btn sec" onclick="saveWoFields()">Save Costs / Root Cause</button>
       <button class="btn sec" type="button" onclick="navigate('work-orders')" style="margin-left:8px">Back</button>
+      ${isAdmin()?`<button class="btn danger" type="button" onclick="deleteWorkOrder()" style="margin-left:8px;float:right">Delete Work Order</button>`:''}
     </div>`;
 
   renderWoActions(wo);
@@ -879,6 +880,13 @@ async function cancelWo(){
   const { data: cur } = await sb.from("work_orders").select("status").eq("id", currentWoId).single();
   await sb.from("work_orders").update({status:"cancelled"}).eq("id", currentWoId);
   await logStatus(currentWoId, cur.status, "cancelled", null);
+  navigate("work-orders");
+}
+
+async function deleteWorkOrder(){
+  if(!confirm("Permanently delete this work order? This removes its parts, labor, and status history too, and cannot be undone.")) return;
+  const { error } = await sb.from("work_orders").delete().eq("id", currentWoId);
+  if(error){ alert(error.message); return; }
   navigate("work-orders");
 }
 
@@ -1365,13 +1373,28 @@ async function renderAdminUsers(){
   const ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor","mechanical_technician","electrical_technician","utility_technician","storekeeper","production_manager","machine_operator"];
   document.getElementById("content").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>Users (${(data||[]).length})</h3></div>
+      <div class="ph"><h3>Users (${(data||[]).length})</h3><button class="btn" onclick="toggleAddUserForm()">+ Add User</button></div>
       <div class="pb">
-        <div class="empty" style="text-align:left;padding:14px 18px;color:var(--muted);font-size:12.5px">
-          New users are created in Supabase Dashboard → Authentication → Users → Add user.
-          Once created, they'll appear here automatically with a default role of "machine operator" —
-          just change their role and department below.
-        </div>
+        <form id="addUserForm" class="card" style="display:none;padding:16px 18px;border-bottom:1px solid var(--line)" onsubmit="submitAddUser(event)">
+          <div class="frow2">
+            <div class="frow"><label>Full name *</label><input id="nu_name" required></div>
+            <div class="frow"><label>Email *</label><input id="nu_email" type="email" required></div>
+          </div>
+          <div class="frow2">
+            <div class="frow"><label>Temporary password *</label><input id="nu_password" type="text" required placeholder="min. 6 characters"></div>
+            <div class="frow"><label>Department</label><input id="nu_department"></div>
+          </div>
+          <div class="frow"><label>Role</label>
+            <select id="nu_role">${ROLES.map(r=>`<option value="${r}">${r.replace(/_/g," ")}</option>`).join("")}</select>
+          </div>
+          <div class="ferr" id="nu_err"></div>
+          <button class="btn" type="submit">Create User</button>
+          <button class="btn sec" type="button" onclick="toggleAddUserForm(false)" style="margin-left:8px">Cancel</button>
+          <div style="font-size:11.5px;color:var(--muted);margin-top:10px">
+            Requires the <code>admin-create-user</code> Edge Function to be deployed — see README.md.
+            Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; they'll appear below automatically.
+          </div>
+        </form>
         <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Active</th></tr></thead><tbody>
         ${(data||[]).map(u=>`<tr class="userrow">
           <td>${esc(u.full_name)}</td>
@@ -1383,6 +1406,34 @@ async function renderAdminUsers(){
         </tbody></table>
       </div>
     </div>`;
+}
+
+function toggleAddUserForm(force){
+  const f = document.getElementById("addUserForm");
+  const show = force!==undefined ? force : f.style.display==="none";
+  f.style.display = show ? "block" : "none";
+}
+
+async function submitAddUser(e){
+  e.preventDefault();
+  const errEl = document.getElementById("nu_err");
+  errEl.textContent = "";
+  const payload = {
+    full_name: document.getElementById("nu_name").value.trim(),
+    email: document.getElementById("nu_email").value.trim(),
+    password: document.getElementById("nu_password").value,
+    department: document.getElementById("nu_department").value.trim(),
+    role: document.getElementById("nu_role").value,
+  };
+  const { data, error } = await sb.functions.invoke("admin-create-user", { body: payload });
+  if(error){
+    let msg = error.message || "Failed to create user.";
+    try{ const ctx = await error.context?.json?.(); if(ctx?.error) msg = ctx.error; }catch(_e){}
+    errEl.textContent = msg;
+    return;
+  }
+  if(data?.error){ errEl.textContent = data.error; return; }
+  navigate("admin-users");
 }
 
 async function updateUserField(userId, field, value){

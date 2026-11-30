@@ -47,8 +47,35 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   asset, optionally linked to a work order, with a generated `duration_hours` column) and
   `work_order_labor` (one row per technician per work order, with a generated `cost` column
   from hours × hourly_rate), both with RLS and PostgREST grants.
+- `0006_wo_delete_policy.sql` — adds a delete policy on `work_orders` restricted to
+  `super_admin`/`management` (there was none before — RLS enabled with no policy means
+  nobody could delete a work order, at any role).
 
 Run them in order, once each, in the Supabase SQL Editor.
+
+## Deploying the admin-create-user Edge Function
+
+Admin · Users can create a new login directly from the app (instead of via Supabase
+Dashboard → Authentication → Users) using a Supabase Edge Function at
+`supabase/functions/admin-create-user/index.ts`. This has to run server-side — creating an
+auth user needs the `service_role` key, which must never be shipped to the browser — so it's
+deployed separately from the static site, once, using the Supabase CLI:
+
+```bash
+npm install -g supabase       # if you don't already have the CLI
+supabase login
+supabase link --project-ref hrtkrkhcizkqivnldzfj
+supabase functions deploy admin-create-user --project-ref hrtkrkhcizkqivnldzfj
+```
+
+No secrets need to be set by hand — `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are
+injected automatically into every Edge Function's environment by Supabase. The function
+checks the caller is `super_admin`/`management` before doing anything, so it's safe to leave
+deployed with default (JWT-required) auth.
+
+Until it's deployed, the "+ Add User" form in Admin · Users will show whatever error the
+`fetch` to it returns — creating users in Supabase Dashboard still works exactly as before as
+a fallback (they appear in Admin · Users automatically, per the 0004 trigger).
 
 ## User management
 
@@ -108,7 +135,13 @@ npm run deploy
   Arrived On-Site → Start Repair → Complete Repair → Verify → Production Restarted → Close,
   plus Hold/Resume and Cancel (managers only), technician assignment, and cost/root-cause
   entry. Every transition is written to `work_order_status_log` for an audit trail.
-- **Admin · Users** — manager-only page to set a user's role, department, and active status.
+- **Admin · Users** — manager-only page to set a user's role, department, and active status,
+  plus a "+ Add User" form that creates a new login directly from the app (see "Deploying the
+  admin-create-user Edge Function" below) — creating users via Supabase Dashboard still works
+  too, as a fallback.
+- **Delete Work Order** — super_admin/management only, on the work order detail page. Unlike
+  Cancel (which just sets status to `cancelled` and keeps the record), this permanently
+  removes the row and its parts/labor/status-log history.
 - **Auto-logout** — signs out automatically after 20 minutes of no mouse/keyboard/scroll activity.
 - **Asset detail page** — click any asset for its QR code (encodes the asset code — print/scan
   with any phone camera), reliability stats (failure count, avg MTTR, total downtime) from
