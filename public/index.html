@@ -150,7 +150,7 @@ form.card{padding:18px;max-width:680px}
     <div class="lurl">Maintenance Management · Pakistan Safety Glass</div>
     <div class="ltitle">SIGN IN</div>
     <div id="loginFormWrap">
-      <div class="lf-row"><label>Email</label><input id="li_email" type="email" placeholder="you@company.com"></div>
+      <div class="lf-row"><label>Email / Login ID</label><input id="li_email" type="text" placeholder="you@company.com"></div>
       <div class="lf-row"><label>Password</label><input id="li_pass" type="password" placeholder="••••••••"></div>
       <button class="lbtn" id="li_btn" onclick="doLogin()">LOGIN</button>
       <div class="lerr" id="li_err"></div>
@@ -1467,7 +1467,7 @@ async function renderAdminUsers(){
         <form id="addUserForm" class="card" style="display:none;padding:16px 18px;border-bottom:1px solid var(--line)" onsubmit="submitAddUser(event)">
           <div class="frow2">
             <div class="frow"><label>Full name *</label><input id="nu_name" required></div>
-            <div class="frow"><label>Email *</label><input id="nu_email" type="email" required></div>
+            <div class="frow"><label>Email (optional — leave blank to auto-generate a login ID)</label><input id="nu_email" type="text" placeholder="e.g. sufyan@gmail.com, or leave blank"></div>
           </div>
           <div class="frow2">
             <div class="frow"><label>Temporary password *</label><input id="nu_password" type="text" required placeholder="min. 6 characters"></div>
@@ -1480,6 +1480,7 @@ async function renderAdminUsers(){
           <button class="btn" type="submit">Create User</button>
           <button class="btn sec" type="button" onclick="toggleAddUserForm(false)" style="margin-left:8px">Cancel</button>
           <div style="font-size:11.5px;color:var(--muted);margin-top:10px">
+            Leaving Email blank auto-generates a login ID (shown once after creation, along with the password, to pass on to the user).
             Requires the <code>admin-create-user</code> Edge Function to be deployed — see README.md.
             Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; they'll appear below automatically.
           </div>
@@ -1503,13 +1504,21 @@ function toggleAddUserForm(force){
   f.style.display = show ? "block" : "none";
 }
 
+function makeLoginEmail(rawEmail, fullName){
+  const raw = (rawEmail||"").trim();
+  if(raw.includes("@")) return raw.toLowerCase();
+  const base = (raw || fullName || "user").toLowerCase().replace(/[^a-z0-9]+/g,".").replace(/^\.+|\.+$/g,"") || "user";
+  const suffix = Math.floor(1000+Math.random()*9000);
+  return `${base}.${suffix}@psg-cmms.local`;
+}
 async function submitAddUser(e){
   e.preventDefault();
   const errEl = document.getElementById("nu_err");
   errEl.textContent = "";
+  const fullName = document.getElementById("nu_name").value.trim();
   const payload = {
-    full_name: document.getElementById("nu_name").value.trim(),
-    email: document.getElementById("nu_email").value.trim(),
+    full_name: fullName,
+    email: makeLoginEmail(document.getElementById("nu_email").value, fullName),
     password: document.getElementById("nu_password").value,
     department: document.getElementById("nu_department").value.trim(),
     role: document.getElementById("nu_role").value,
@@ -1522,6 +1531,7 @@ async function submitAddUser(e){
     return;
   }
   if(data?.error){ errEl.textContent = data.error; return; }
+  alert(`User created. Login ID: ${payload.email}\nPassword: ${payload.password}\n\nShare these with ${fullName} — write them down now, this won't be shown again.`);
   navigate("admin-users");
 }
 
