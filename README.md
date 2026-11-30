@@ -53,6 +53,17 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
 - `0007_asset_photos_storage.sql` — creates a public Supabase Storage bucket
   (`asset-photos`) for nameplate/equipment photos, with policies so anyone can view a photo
   by URL but only managers and above can upload/replace/delete one.
+- `0008_import_pm_tracker.sql` — one-time data import generated from PSG's existing
+  `Maintenance_Tracker.xlsx` (the department's Excel PM calendar). Creates 14 facility/utility
+  assets the tracker named but the CMMS didn't have yet (compressors, generators, transformer,
+  L.T room, hoist cranes, AC units, UPS — edit their category/department/criticality
+  afterwards if the guesses in the migration's own comment aren't quite right), then inserts
+  129 PM Plans — one per (asset, task), since a tracker row covering several machines at once
+  (e.g. "Cutting" covering CT-01 and CT-02) becomes a separate plan per machine. Frequency
+  words map to interval_days as Daily=1, Weekly=7, Fortnightly=14, Monthly=30, Quarterly=91,
+  Half Yearly=182, Yearly=365, and next_due_at is rolled forward from the tracker's original
+  start date to the next occurrence on/after the import date, so nothing shows up "overdue"
+  the moment it runs. Safe to re-run — both inserts skip rows that already exist.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
