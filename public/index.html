@@ -196,6 +196,7 @@ let assetsCache = [];
 let dashCharts = {};
 let currentWoId = null, currentAssetId = null, currentPmId = null;
 let invTab = "parts";
+let pmTab = "pending";
 
 /* ── Role-based access ─────────────────────────────────────────── */
 const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
@@ -1045,19 +1046,47 @@ async function renderPmPlans(){
   const { data, error } = await sb.from("pm_plans").select("*, assets(name,asset_code)").order("next_due_at", {nullsFirst:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   const now = new Date();
-  const due = (data||[]).filter(p=>p.is_active && p.next_due_at && new Date(p.next_due_at) <= now);
+  const in30 = new Date(now.getTime() + 30*24*3600000);
+  const all = data||[];
+  const pending = all.filter(p=>p.is_active && p.next_due_at && new Date(p.next_due_at) <= now);
+  const upcoming = all.filter(p=>p.is_active && p.next_due_at && new Date(p.next_due_at) > now && new Date(p.next_due_at) <= in30);
+
+  let completed = [];
+  if(pmTab==="completed"){
+    const { data: wos } = await sb.from("work_orders")
+      .select("id,wo_number,title,closed_at,pm_plans(name),assets(name,asset_code)")
+      .not("pm_plan_id","is",null).eq("status","closed")
+      .order("closed_at",{ascending:false}).limit(200);
+    completed = wos||[];
+  }
+
+  const planRow = p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button>`:''}</td></tr>`;
+  const planTable = rows => rows.length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Trigger</th><th>Next Due</th><th>Active</th><th></th></tr></thead><tbody>${rows.map(planRow).join("")}</tbody></table>` : `<div class="empty">Nothing here.</div>`;
+
+  let body;
+  if(pmTab==="pending") body = planTable(pending);
+  else if(pmTab==="upcoming") body = planTable(upcoming);
+  else if(pmTab==="all") body = planTable(all);
+  else body = completed.length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Work Order</th><th>Completed</th></tr></thead><tbody>
+      ${completed.map(w=>`<tr class="rowlink" onclick="navigate('wo-detail','${w.id}')"><td>${esc(w.assets?.asset_code||"")} ${esc(w.assets?.name||"")}</td><td>${esc(w.pm_plans?.name||"—")}</td><td>${esc(w.wo_number)}</td><td>${fmtDt(w.closed_at)}</td></tr>`).join("")}
+    </tbody></table>` : `<div class="empty">No completed PM work orders yet.</div>`;
+
   document.getElementById("content").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>PM Plans (${(data||[]).length})</h3>
+      <div class="ph"><h3>PM Plans (${all.length})</h3>
         <div style="display:flex;gap:8px">
-          ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()">Generate Due Work Orders (${due.length} due)</button>`:''}
+          ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()">Generate Due Work Orders (${pending.length} due)</button>`:''}
           ${isManager()?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
         </div>
       </div>
       <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Trigger</th><th>Next Due</th><th>Active</th><th></th></tr></thead><tbody>
-          ${data.map(p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button>`:''}</td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">No PM plans yet. Create one from an asset's category of recurring maintenance.</div>`}
+        <div style="margin-bottom:12px">
+          <button class="tabbtn ${pmTab==='pending'?'active':''}" onclick="pmTab='pending';renderPmPlans()">Pending / Scheduled (${pending.length})</button>
+          <button class="tabbtn ${pmTab==='upcoming'?'active':''}" onclick="pmTab='upcoming';renderPmPlans()">Next 30 Days (${upcoming.length})</button>
+          <button class="tabbtn ${pmTab==='completed'?'active':''}" onclick="pmTab='completed';renderPmPlans()">Completed</button>
+          <button class="tabbtn ${pmTab==='all'?'active':''}" onclick="pmTab='all';renderPmPlans()">All Plans (${all.length})</button>
+        </div>
+        ${body}
       </div>
     </div>`;
 }
