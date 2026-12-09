@@ -1014,18 +1014,21 @@ async function logStatus(woId, fromStatus, toStatus, note){
 
 async function renderWoDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }, { data: crafts }] = await Promise.all([
+  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }, { data: crafts }, { data: contractors }] = await Promise.all([
     sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name)").eq("id", currentWoId).single(),
     sb.from("profiles").select("id,full_name,role,craft_id").eq("is_active", true).order("full_name"),
     sb.from("spare_parts").select("id,part_code,name,stock_quantity,unit_cost").order("name"),
     sb.from("work_order_parts").select("id,quantity,unit_cost_at_time,spare_parts(name,part_code)").eq("work_order_id", currentWoId),
-    sb.from("work_order_labor").select("id,hours,hourly_rate,cost,note,logged_at,technician:technician_id(full_name)").eq("work_order_id", currentWoId).order("logged_at"),
+    sb.from("work_order_labor").select("id,hours,hourly_rate,cost,note,logged_at,technician:technician_id(full_name),contractor:contractor_id(full_name)").eq("work_order_id", currentWoId).order("logged_at"),
     sb.from("crafts").select("id,name").order("name"),
+    sb.from("technicians").select("id,full_name,hourly_rate").eq("is_active", true).order("full_name"),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
   const techOptions = (techs||[]).map(t=>`<option value="${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("");
   const craftOptions = (crafts||[]).map(c=>`<option value="${c.id}" ${wo.required_craft_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
-  const laborTechOptions = (techs||[]).map(t=>`<option value="${t.id}">${esc(t.full_name)}</option>`).join("");
+  const laborTechOptions =
+    `<optgroup label="Staff">${(techs||[]).map(t=>`<option value="p:${t.id}">${esc(t.full_name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Technicians (no login)">${(contractors||[]).map(t=>`<option value="t:${t.id}" data-rate="${t.hourly_rate||0}">${esc(t.full_name)}</option>`).join("")}</optgroup>`;
   const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
   const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
   const laborTotalCost = (laborRows||[]).reduce((s,l)=>s+Number(l.cost||0),0);
@@ -1082,7 +1085,7 @@ async function renderWoDetail(){
 
       <h3 style="font-size:13px;margin:18px 0 6px">Labor (per technician)</h3>
       <div class="frow2">
-        <select id="wd_labor_tech">${laborTechOptions || '<option value="">No technicians</option>'}</select>
+        <select id="wd_labor_tech" onchange="onLaborTechChange()">${laborTechOptions || '<option value="">No technicians</option>'}</select>
         <div style="display:flex;gap:8px">
           <input id="wd_labor_hrs" type="number" min="0.1" step="0.1" value="1" style="width:80px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Hours">
           <input id="wd_labor_rate" type="number" min="0" step="0.01" style="width:90px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Rate/hr">
@@ -1091,7 +1094,7 @@ async function renderWoDetail(){
         </div>
       </div>
       <table style="margin-top:8px"><thead><tr><th>Technician</th><th>Hours</th><th>Rate</th><th>Cost</th><th>Note</th><th>Logged</th><th></th></tr></thead><tbody>
-        ${(laborRows||[]).map(l=>`<tr><td>${esc(l.technician?.full_name||"—")}</td><td>${l.hours}</td><td>${l.hourly_rate!=null?fmtMoney(l.hourly_rate):"—"}</td><td>${fmtMoney(l.cost)}</td><td>${esc(l.note||"—")}</td><td>${fmtDt(l.logged_at)}</td><td>${isManager()?`<button class="btn sec sm" onclick="removeLaborEntry('${l.id}')">Remove</button>`:''}</td></tr>`).join("") || '<tr><td colspan="7" style="color:var(--muted)">No labor entries yet.</td></tr>'}
+        ${(laborRows||[]).map(l=>`<tr><td>${esc(l.technician?.full_name||l.contractor?.full_name||"—")}</td><td>${l.hours}</td><td>${l.hourly_rate!=null?fmtMoney(l.hourly_rate):"—"}</td><td>${fmtMoney(l.cost)}</td><td>${esc(l.note||"—")}</td><td>${fmtDt(l.logged_at)}</td><td>${isManager()?`<button class="btn sec sm" onclick="removeLaborEntry('${l.id}')">Remove</button>`:''}</td></tr>`).join("") || '<tr><td colspan="7" style="color:var(--muted)">No labor entries yet.</td></tr>'}
       </tbody></table>
       ${laborRows&&laborRows.length?`<div class="sub" style="margin-top:6px">Logged total: ${laborTotalHours.toFixed(1)}h · ${fmtMoney(laborTotalCost)}</div>`:''}
 
@@ -1204,13 +1207,23 @@ async function consumePart(){
   navigate("wo-detail", currentWoId);
 }
 
+function onLaborTechChange(){
+  const sel = document.getElementById("wd_labor_tech");
+  const opt = sel.options[sel.selectedIndex];
+  const rateEl = document.getElementById("wd_labor_rate");
+  if(opt && opt.dataset.rate && !rateEl.value) rateEl.value = opt.dataset.rate;
+}
 async function addLaborEntry(){
-  const techId = document.getElementById("wd_labor_tech").value || null;
+  const raw = document.getElementById("wd_labor_tech").value || "";
+  const [kind, rawId] = raw.includes(":") ? raw.split(":") : [null, null];
   const hours = Number(document.getElementById("wd_labor_hrs").value);
   const rate = document.getElementById("wd_labor_rate").value ? Number(document.getElementById("wd_labor_rate").value) : null;
   if(!hours || hours<=0){ alert("Enter hours worked."); return; }
   const payload = {
-    work_order_id: currentWoId, technician_id: techId, hours, hourly_rate: rate,
+    work_order_id: currentWoId,
+    technician_id: kind==="p" ? rawId : null,
+    contractor_id: kind==="t" ? rawId : null,
+    hours, hourly_rate: rate,
     note: document.getElementById("wd_labor_note").value.trim()||null,
     created_by: session?.user?.id || null,
   };
@@ -1755,9 +1768,10 @@ async function loadLaborByCraft(){
 async function renderAdminUsers(){
   if(!isAdmin()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to view this page.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data, error }, { data: crafts }] = await Promise.all([
+  const [{ data, error }, { data: crafts }, { data: technicians }] = await Promise.all([
     sb.from("profiles").select("*").order("full_name"),
     sb.from("crafts").select("id,name").order("name"),
+    sb.from("technicians").select("*").order("full_name"),
   ]);
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   window.__craftsCache = crafts||[];
@@ -1815,7 +1829,54 @@ async function renderAdminUsers(){
           ${(crafts||[]).map(c=>`<span class="badge" style="background:#eee;color:#33404d;display:inline-flex;align-items:center;gap:6px">${esc(c.name)} <a href="#" onclick="event.preventDefault();deleteCraft('${c.id}')" style="color:var(--danger);text-decoration:none">×</a></span>`).join("") || '<span class="sub">No crafts defined yet.</span>'}
         </div>
       </div>
+    </div>
+    <div class="panel" style="margin-top:18px">
+      <div class="ph"><h3>Technicians (no login)</h3></div>
+      <div class="sub" style="padding:10px 18px 0">
+        For workers you need to assign craft/hourly rate and log labor against, but who never
+        sign into the app — no username or password, just a name on file.
+      </div>
+      <div class="pb" style="padding:16px 18px">
+        <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
+          <input id="tech_new_name" placeholder="Full name" style="width:160px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
+          <select id="tech_new_craft">${craftOptions(null)}</select>
+          <input id="tech_new_rate" type="number" min="0" step="0.01" placeholder="Rate/hr" style="width:90px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
+          <button class="btn sec" type="button" onclick="addTechnician()">Add Technician</button>
+        </div>
+        ${(technicians||[]).length ? `<table><thead><tr><th>Name</th><th>Craft</th><th>Rate/hr</th><th>Active</th><th></th></tr></thead><tbody>
+          ${technicians.map(t=>`<tr>
+            <td><input style="width:140px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(t.full_name)}" onchange="updateTechnicianField('${t.id}','full_name',this.value)"></td>
+            <td><select onchange="updateTechnicianField('${t.id}','craft_id',this.value||null)">${craftOptions(t.craft_id)}</select></td>
+            <td><input type="number" min="0" step="0.01" style="width:80px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${t.hourly_rate||0}" onchange="updateTechnicianField('${t.id}','hourly_rate',Number(this.value)||0)"></td>
+            <td><label class="toggle"><input type="checkbox" ${t.is_active?"checked":""} onchange="updateTechnicianField('${t.id}','is_active',this.checked)"> ${t.is_active?"Active":"Disabled"}</label></td>
+            <td><button class="btn danger sm" onclick="deleteTechnician('${t.id}','${esc(t.full_name).replace(/'/g,"\\'")}')">Delete</button></td>
+          </tr>`).join("")}
+        </tbody></table>` : '<div class="sub">No technicians on file yet.</div>'}
+      </div>
     </div>`;
+}
+async function addTechnician(){
+  const name = document.getElementById("tech_new_name").value.trim();
+  if(!name){ alert("Enter a name."); return; }
+  const payload = {
+    full_name: name,
+    craft_id: document.getElementById("tech_new_craft").value || null,
+    hourly_rate: Number(document.getElementById("tech_new_rate").value)||0,
+  };
+  const { error } = await sb.from("technicians").insert(payload);
+  if(error){ alert(error.message); return; }
+  navigate("admin-users");
+}
+async function updateTechnicianField(id, field, value){
+  const { error } = await sb.from("technicians").update({ [field]: value }).eq("id", id);
+  if(error){ alert(error.message); return; }
+  if(field!=="full_name" && field!=="hourly_rate") navigate("admin-users");
+}
+async function deleteTechnician(id, name){
+  if(!confirm(`Delete ${name}? Past labor entries keep their hours/rate/cost, but will show "—" for who logged them instead of their name. To keep that link, use the Active checkbox instead to just hide them from new entries.`)) return;
+  const { error } = await sb.from("technicians").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
+  navigate("admin-users");
 }
 async function addCraft(){
   const el = document.getElementById("craft_new_name");

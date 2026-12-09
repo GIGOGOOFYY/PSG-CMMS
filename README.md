@@ -134,6 +134,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   as-is (the backfill loop only touches rows with no username yet, so re-running is
   harmless, but the `alter column ... set not null` will error if anything slipped
   through — check for `null` usernames first if you ever re-run it).
+- `0017_non_login_technicians.sql` — adds a lightweight `technicians` roster for
+  workers who need a craft/hourly rate on file and need to be selectable for labor
+  logging, but never log into the app (no username/password) — avoids the overhead
+  of a full Admin · Users account for e.g. workshop/contract technicians. Adds
+  `work_order_labor.contractor_id` (alongside the existing `technician_id`, which
+  stays for logged-in staff — a labor entry uses exactly one of the two) and rebuilds
+  `v_labor_by_craft` to roll up both. Managed from a new "Technicians (no login)"
+  panel on Admin · Users. Safe to re-run (guarded `add column if not exists`,
+  `create or replace view`) except the `technicians` table and its policies, which
+  error if they already exist.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
