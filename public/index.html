@@ -946,15 +946,17 @@ async function logStatus(woId, fromStatus, toStatus, note){
 
 async function renderWoDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }] = await Promise.all([
+  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }, { data: crafts }] = await Promise.all([
     sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name)").eq("id", currentWoId).single(),
-    sb.from("profiles").select("id,full_name,role").eq("is_active", true).order("full_name"),
+    sb.from("profiles").select("id,full_name,role,craft_id").eq("is_active", true).order("full_name"),
     sb.from("spare_parts").select("id,part_code,name,stock_quantity,unit_cost").order("name"),
     sb.from("work_order_parts").select("id,quantity,unit_cost_at_time,spare_parts(name,part_code)").eq("work_order_id", currentWoId),
     sb.from("work_order_labor").select("id,hours,hourly_rate,cost,note,logged_at,technician:technician_id(full_name)").eq("work_order_id", currentWoId).order("logged_at"),
+    sb.from("crafts").select("id,name").order("name"),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
   const techOptions = (techs||[]).map(t=>`<option value="${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("");
+  const craftOptions = (crafts||[]).map(c=>`<option value="${c.id}" ${wo.required_craft_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("");
   const laborTechOptions = (techs||[]).map(t=>`<option value="${t.id}">${esc(t.full_name)}</option>`).join("");
   const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
   const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
@@ -985,6 +987,13 @@ async function renderWoDetail(){
           </select>
         </div>
         <div class="frow"><label>Description</label><div style="padding:8px 0;color:var(--muted)">${esc(wo.description||"—")}</div></div>
+      </div>
+      <div class="frow2">
+        <div class="frow"><label>Required craft</label>
+          <select id="wd_craft" onchange="setWoCraft()" ${isManager()?"":"disabled"}>
+            <option value="">— None —</option>${craftOptions}
+          </select>
+        </div>
       </div>
 
       <h3 style="font-size:13px;margin:18px 0 6px">Timestamp chain (drives MTTR / MTTA / MTTD / MTBF)</h3>
@@ -1096,6 +1105,11 @@ async function deleteWorkOrder(){
   const { error } = await sb.from("work_orders").delete().eq("id", currentWoId);
   if(error){ alert(error.message); return; }
   navigate("work-orders");
+}
+
+async function setWoCraft(){
+  const val = document.getElementById("wd_craft").value || null;
+  await sb.from("work_orders").update({ required_craft_id: val }).eq("id", currentWoId);
 }
 
 async function assignTech(){
@@ -1222,7 +1236,7 @@ async function generateDueWorkOrders(){
       asset_id: plan.asset_id, pm_plan_id: plan.id, work_type: "preventive", origin: "pm_schedule",
       status: "open", priority: "medium", title: "PM: "+plan.name,
       description: plan.description||null, reported_by: session?.user?.id||null,
-      failure_at: nowIso2, detected_at: nowIso2,
+      failure_at: nowIso2, detected_at: nowIso2, required_craft_id: plan.craft_id||null,
     });
     if(e1) continue;
     created++;
@@ -1239,9 +1253,10 @@ async function generateDueWorkOrders(){
 async function renderPmPlanForm(planId){
   if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage PM plans.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: assets }, planRes] = await Promise.all([
+  const [{ data: assets }, planRes, { data: crafts }] = await Promise.all([
     sb.from("assets").select("id,asset_code,name").order("asset_code"),
     planId ? sb.from("pm_plans").select("*").eq("id", planId).single() : Promise.resolve({data:null}),
+    sb.from("crafts").select("id,name").order("name"),
   ]);
   const p = planRes.data || {};
   document.getElementById("content").innerHTML = `
@@ -1267,6 +1282,12 @@ async function renderPmPlanForm(planId){
           <div class="frow"><label>Estimated Labor Hours</label><input id="p_labor" type="number" step="0.1" value="${p.estimated_labor_hours||""}"></div>
           <div class="frow"><label>Next Due</label><input id="p_next_due" type="datetime-local" value="${p.next_due_at?p.next_due_at.slice(0,16):""}"></div>
         </div>
+        <div class="frow"><label>Craft required</label>
+          <select id="p_craft">
+            <option value="">— None —</option>
+            ${(crafts||[]).map(c=>`<option value="${c.id}" ${p.craft_id===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}
+          </select>
+        </div>
         <div class="frow"><label><input type="checkbox" id="p_active" ${p.is_active!==false?"checked":""} style="width:auto;display:inline-block;margin-right:6px">Active</label></div>
         <div class="ferr" id="p_err"></div>
         <button class="btn" type="submit">Save PM Plan</button>
@@ -1288,6 +1309,7 @@ async function submitPmPlan(e, planId){
     interval_days: Number(document.getElementById("p_interval").value)||null,
     estimated_labor_hours: Number(document.getElementById("p_labor").value)||null,
     next_due_at: nextDueRaw ? new Date(nextDueRaw).toISOString() : null,
+    craft_id: document.getElementById("p_craft").value||null,
     is_active: document.getElementById("p_active").checked,
   };
   const { error } = planId
@@ -1595,19 +1617,39 @@ async function loadStatistics(range){
       <div class="chart-box"><h4>Grouped by Assigned To</h4><div class="cwrap"><canvas id="chStatAssignee"></canvas></div></div>
       <div class="chart-box"><h4>Grouped by Priority</h4><div class="cwrap"><canvas id="chStatPriority"></canvas></div></div>
       <div class="chart-box"><h4>Grouped by Category</h4><div class="cwrap"><canvas id="chStatCategory"></canvas></div></div>
+    </div>
+    <div class="panel" style="margin-top:18px">
+      <div class="ph"><h3>Labor by Craft (all time)</h3></div>
+      <div class="pb" id="laborByCraftBox" style="padding:16px 18px"><div class="empty">Loading…</div></div>
     </div>`;
   drawPie("chStatAssignee", byAssignee);
   drawPie("chStatPriority", byPriority);
   drawPie("chStatCategory", byCategory);
+  loadLaborByCraft();
+}
+async function loadLaborByCraft(){
+  const box = document.getElementById("laborByCraftBox");
+  const { data, error } = await sb.from("v_labor_by_craft").select("*").order("total_cost",{ascending:false});
+  if(error){ box.innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const rows = data||[];
+  if(!rows.length){ box.innerHTML = `<div class="empty">No labor logged yet.</div>`; return; }
+  box.innerHTML = `<table><thead><tr><th>Craft</th><th>Entries</th><th>Total Hours</th><th>Total Cost</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr><td>${esc(r.craft)}</td><td>${r.entry_count}</td><td>${Number(r.total_hours||0).toFixed(1)}</td><td>${fmtMoney(r.total_cost)}</td></tr>`).join("")}
+  </tbody></table>`;
 }
 
 /* ── Admin · Users ──────────────────────────────────────────────── */
 async function renderAdminUsers(){
   if(!isAdmin()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to view this page.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const { data, error } = await sb.from("profiles").select("*").order("full_name");
+  const [{ data, error }, { data: crafts }] = await Promise.all([
+    sb.from("profiles").select("*").order("full_name"),
+    sb.from("crafts").select("id,name").order("name"),
+  ]);
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__craftsCache = crafts||[];
   const ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor","mechanical_technician","electrical_technician","utility_technician","storekeeper","production_manager","machine_operator"];
+  const craftOptions = (sel)=>`<option value="">— none —</option>${(crafts||[]).map(c=>`<option value="${c.id}" ${sel===c.id?"selected":""}>${esc(c.name)}</option>`).join("")}`;
   document.getElementById("content").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Users (${(data||[]).length})</h3><button class="btn" onclick="toggleAddUserForm()">+ Add User</button></div>
@@ -1633,17 +1675,45 @@ async function renderAdminUsers(){
             Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; they'll appear below automatically.
           </div>
         </form>
-        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Active</th></tr></thead><tbody>
+        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Craft</th><th>Active</th></tr></thead><tbody>
         ${(data||[]).map(u=>`<tr class="userrow">
           <td>${esc(u.full_name)}</td>
           <td>${esc(u.email||"—")}</td>
           <td><input style="width:120px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(u.department||"")}" onchange="updateUserField('${u.id}','department',this.value)"></td>
           <td><select onchange="updateUserField('${u.id}','role',this.value)">${ROLES.map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r.replace(/_/g," ")}</option>`).join("")}</select></td>
+          <td><select onchange="updateUserField('${u.id}','craft_id',this.value||null)">${craftOptions(u.craft_id)}</select></td>
           <td><label class="toggle"><input type="checkbox" ${u.is_active?"checked":""} onchange="updateUserField('${u.id}','is_active',this.checked)"> ${u.is_active?"Active":"Disabled"}</label></td>
         </tr>`).join("")}
         </tbody></table>
       </div>
+    </div>
+    <div class="panel" style="margin-top:18px">
+      <div class="ph"><h3>Crafts / Trades</h3></div>
+      <div class="pb" style="padding:16px 18px">
+        <div style="display:flex;gap:8px;margin-bottom:12px">
+          <input id="craft_new_name" placeholder="e.g. Instrumentation" style="flex:1;max-width:260px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
+          <button class="btn sec" type="button" onclick="addCraft()">Add Craft</button>
+        </div>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          ${(crafts||[]).map(c=>`<span class="badge" style="background:#eee;color:#33404d;display:inline-flex;align-items:center;gap:6px">${esc(c.name)} <a href="#" onclick="event.preventDefault();deleteCraft('${c.id}')" style="color:var(--danger);text-decoration:none">×</a></span>`).join("") || '<span class="sub">No crafts defined yet.</span>'}
+        </div>
+      </div>
     </div>`;
+}
+async function addCraft(){
+  const el = document.getElementById("craft_new_name");
+  const name = el.value.trim();
+  if(!name) return;
+  const { error } = await sb.from("crafts").insert({ name });
+  if(error){ alert(error.message); return; }
+  el.value = "";
+  navigate("admin-users");
+}
+async function deleteCraft(id){
+  if(!confirm("Remove this craft? Anyone currently assigned to it will show as unassigned.")) return;
+  const { error } = await sb.from("crafts").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
+  navigate("admin-users");
 }
 
 function toggleAddUserForm(force){

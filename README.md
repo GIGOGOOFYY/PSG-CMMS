@@ -89,6 +89,15 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   (`20:00 UTC`) — no clicking required. The PM Plans page still has a "Generate Now" button
   for forcing an extra run in between. Enables the `pg_cron` extension if it isn't already on
   for this project. Safe to re-run (the cron job is unscheduled and re-created each time).
+- `0012_labor_craft_module.sql` — adds a `crafts` table (trade/skill, e.g. Electrical,
+  Mechanical, Welding — distinct from the app's `role`, which is about permissions, not
+  trade), seeded with 7 common trades. Adds `profiles.craft_id` (a technician's trade, set in
+  Admin · Users), `work_orders.required_craft_id` and `pm_plans.craft_id` (what trade a job
+  needs, set on the Work Order detail page / PM Plan form — PM-generated work orders inherit
+  it automatically), and `v_labor_by_craft` (hours/cost rolled up by craft, shown on the
+  Statistics page). Admin · Users also gets a small "Crafts / Trades" panel to add/remove
+  crafts. Not safe to re-run as-is (creates the `crafts` table and its policies fresh) — only
+  run it once.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
