@@ -1776,9 +1776,10 @@ async function renderAdminUsers(){
             Leaving Email blank auto-generates a login ID (shown once after creation, along with the password, to pass on to the user).
             Requires the <code>admin-create-user</code> Edge Function to be deployed — see README.md.
             Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; they'll appear below automatically.
+            Deleting a user (below) requires the <code>admin-delete-user</code> Edge Function.
           </div>
         </form>
-        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Craft</th><th>Active</th></tr></thead><tbody>
+        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Craft</th><th>Active</th><th></th></tr></thead><tbody>
         ${(data||[]).map(u=>`<tr class="userrow">
           <td>${esc(u.full_name)}</td>
           <td>${esc(u.email||"—")}</td>
@@ -1786,6 +1787,7 @@ async function renderAdminUsers(){
           <td><select onchange="updateUserField('${u.id}','role',this.value)">${ROLES.map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r.replace(/_/g," ")}</option>`).join("")}</select></td>
           <td><select onchange="updateUserField('${u.id}','craft_id',this.value||null)">${craftOptions(u.craft_id)}</select></td>
           <td><label class="toggle"><input type="checkbox" ${u.is_active?"checked":""} onchange="updateUserField('${u.id}','is_active',this.checked)"> ${u.is_active?"Active":"Disabled"}</label></td>
+          <td>${u.id===session?.user?.id?'':`<button class="btn danger sm" onclick="deleteUser('${u.id}','${esc(u.full_name).replace(/'/g,"\\'")}')">Delete</button>`}</td>
         </tr>`).join("")}
         </tbody></table>
       </div>
@@ -1853,6 +1855,19 @@ async function submitAddUser(e){
   }
   if(data?.error){ errEl.textContent = data.error; return; }
   alert(`User created. Login ID: ${payload.email}\nPassword: ${payload.password}\n\nShare these with ${fullName} — write them down now, this won't be shown again.`);
+  navigate("admin-users");
+}
+
+async function deleteUser(userId, fullName){
+  if(!confirm(`Delete ${fullName}'s login? They will no longer be able to sign in. Past work orders, labor entries, etc. keep their history — this field just clears on them. This cannot be undone.`)) return;
+  const { data, error } = await sb.functions.invoke("admin-delete-user", { body: { user_id: userId } });
+  if(error){
+    let msg = error.message || "Failed to delete user.";
+    try{ const ctx = await error.context?.json?.(); if(ctx?.error) msg = ctx.error; }catch(_e){}
+    alert(msg);
+    return;
+  }
+  if(data?.error){ alert(data.error); return; }
   navigate("admin-users");
 }
 

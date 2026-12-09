@@ -127,25 +127,34 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
 
 Run them in order, once each, in the Supabase SQL Editor.
 
-## Deploying the admin-create-user Edge Function
+## Deploying the admin-create-user / admin-delete-user Edge Functions
 
-Admin · Users can create a new login directly from the app (instead of via Supabase
-Dashboard → Authentication → Users) using a Supabase Edge Function at
-`supabase/functions/admin-create-user/index.ts`. This has to run server-side — creating an
-auth user needs the `service_role` key, which must never be shipped to the browser — so it's
-deployed separately from the static site, once, using the Supabase CLI:
+Admin · Users can create and delete logins directly from the app (instead of via Supabase
+Dashboard → Authentication → Users) using two Supabase Edge Functions:
+`supabase/functions/admin-create-user/index.ts` and
+`supabase/functions/admin-delete-user/index.ts`. These have to run server-side — creating or
+deleting an auth user needs the `service_role` key, which must never be shipped to the browser
+— so they're deployed separately from the static site, once each, using the Supabase CLI:
 
 ```bash
 npm install -g supabase       # if you don't already have the CLI
 supabase login
 supabase link --project-ref hrtkrkhcizkqivnldzfj
 supabase functions deploy admin-create-user --project-ref hrtkrkhcizkqivnldzfj
+supabase functions deploy admin-delete-user --project-ref hrtkrkhcizkqivnldzfj
 ```
 
+Or, with no CLI at all: open Edge Functions in the Supabase Dashboard, create a function named
+`admin-create-user` (or `admin-delete-user`), paste in that file's contents under its Code tab,
+and click Deploy.
+
 No secrets need to be set by hand — `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are
-injected automatically into every Edge Function's environment by Supabase. The function
-checks the caller is `super_admin`/`management` before doing anything, so it's safe to leave
-deployed with default (JWT-required) auth.
+injected automatically into every Edge Function's environment by Supabase. Both functions check
+the caller is `super_admin`/`management` before doing anything, so they're safe to leave
+deployed with default (JWT-required) auth. `admin-delete-user` also refuses to delete your own
+account or the last remaining `super_admin`. Deleting a user removes their login entirely —
+their past work orders, labor entries, etc. keep their history, with that one field cleared
+(`on delete set null`), not deleted.
 
 Until it's deployed, the "+ Add User" form in Admin · Users will show whatever error the
 `fetch` to it returns — creating users in Supabase Dashboard still works exactly as before as
