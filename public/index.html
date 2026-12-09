@@ -1837,16 +1837,18 @@ async function renderAdminUsers(){
         sign into the app — no username or password, just a name on file.
       </div>
       <div class="pb" style="padding:16px 18px">
+        <datalist id="craftNamesList">${(crafts||[]).map(c=>`<option value="${esc(c.name)}">`).join("")}</datalist>
         <div style="display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap">
           <input id="tech_new_name" placeholder="Full name" style="width:160px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
-          <select id="tech_new_craft">${craftOptions(null)}</select>
+          <input id="tech_new_craft" list="craftNamesList" placeholder="Designation (e.g. Helper, Welder)" style="width:190px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
           <input id="tech_new_rate" type="number" min="0" step="0.01" placeholder="Rate/hr" style="width:90px;padding:8px 11px;border:1.5px solid #c7cfd6;border-radius:6px">
           <button class="btn sec" type="button" onclick="addTechnician()">Add Technician</button>
         </div>
-        ${(technicians||[]).length ? `<table><thead><tr><th>Name</th><th>Craft</th><th>Rate/hr</th><th>Active</th><th></th></tr></thead><tbody>
+        <div class="sub" style="margin-bottom:10px">Type any designation — a new one is added to Crafts / Trades automatically; existing ones are suggested as you type.</div>
+        ${(technicians||[]).length ? `<table><thead><tr><th>Name</th><th>Designation</th><th>Rate/hr</th><th>Active</th><th></th></tr></thead><tbody>
           ${technicians.map(t=>`<tr>
             <td><input style="width:140px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(t.full_name)}" onchange="updateTechnicianField('${t.id}','full_name',this.value)"></td>
-            <td><select onchange="updateTechnicianField('${t.id}','craft_id',this.value||null)">${craftOptions(t.craft_id)}</select></td>
+            <td><input list="craftNamesList" style="width:160px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc((crafts||[]).find(c=>c.id===t.craft_id)?.name||"")}" onchange="updateTechnicianCraft('${t.id}',this.value)"></td>
             <td><input type="number" min="0" step="0.01" style="width:80px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${t.hourly_rate||0}" onchange="updateTechnicianField('${t.id}','hourly_rate',Number(this.value)||0)"></td>
             <td><label class="toggle"><input type="checkbox" ${t.is_active?"checked":""} onchange="updateTechnicianField('${t.id}','is_active',this.checked)"> ${t.is_active?"Active":"Disabled"}</label></td>
             <td><button class="btn danger sm" onclick="deleteTechnician('${t.id}','${esc(t.full_name).replace(/'/g,"\\'")}')">Delete</button></td>
@@ -1855,17 +1857,34 @@ async function renderAdminUsers(){
       </div>
     </div>`;
 }
+// Resolves a free-typed designation to a craft_id, creating the craft if it
+// doesn't exist yet (so Crafts/Trades and the labor-by-craft rollup pick it
+// up automatically) — case-insensitive match against what's already there.
+async function resolveCraftByName(name){
+  name = (name||"").trim();
+  if(!name) return null;
+  const existing = (window.__craftsCache||[]).find(c=>c.name.toLowerCase()===name.toLowerCase());
+  if(existing) return existing.id;
+  const { data, error } = await sb.from("crafts").insert({ name }).select("id").single();
+  if(error){ alert(error.message); return null; }
+  return data.id;
+}
 async function addTechnician(){
   const name = document.getElementById("tech_new_name").value.trim();
   if(!name){ alert("Enter a name."); return; }
+  const craftId = await resolveCraftByName(document.getElementById("tech_new_craft").value);
   const payload = {
     full_name: name,
-    craft_id: document.getElementById("tech_new_craft").value || null,
+    craft_id: craftId,
     hourly_rate: Number(document.getElementById("tech_new_rate").value)||0,
   };
   const { error } = await sb.from("technicians").insert(payload);
   if(error){ alert(error.message); return; }
   navigate("admin-users");
+}
+async function updateTechnicianCraft(id, name){
+  const craftId = await resolveCraftByName(name);
+  await updateTechnicianField(id, "craft_id", craftId);
 }
 async function updateTechnicianField(id, field, value){
   const { error } = await sb.from("technicians").update({ [field]: value }).eq("id", id);
