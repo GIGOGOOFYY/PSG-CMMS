@@ -449,11 +449,56 @@ function drawBar(canvasId, counts){
   });
 }
 
-function woTable(rows){
+function woTable(rows, withCheckboxes){
   if(!rows.length) return `<div class="empty">No work orders yet.</div>`;
-  return `<table><thead><tr><th>WO #</th><th>Asset</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Created</th></tr></thead><tbody>
-    ${rows.map(r=>`<tr class="rowlink" onclick="navigate('wo-detail','${r.id}')"><td>${esc(r.wo_number)}</td><td>${esc(r.assets?.name||"—")}</td><td>${esc(r.title)}</td><td>${esc(r.work_type)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td>${fmtDt(r.created_at)}</td></tr>`).join("")}
+  const cb = withCheckboxes;
+  return `<table><thead><tr>
+      ${cb?`<th style="width:28px"><input type="checkbox" onclick="toggleWoSelectAll(this.checked)" ${rows.every(r=>woSelected.has(r.id))?'checked':''}></th>`:''}
+      <th>WO #</th><th>Asset</th><th>Title</th><th>Type</th><th>Priority</th><th>Status</th><th>Created</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr class="${cb?'':'rowlink'}" ${cb?'':`onclick="navigate('wo-detail','${r.id}')"`}>
+      ${cb?`<td onclick="event.stopPropagation()"><input type="checkbox" ${woSelected.has(r.id)?'checked':''} onclick="toggleWoSelect('${r.id}', this.checked)"></td>`:''}
+      <td ${cb?`class="rowlink" onclick="navigate('wo-detail','${r.id}')"`:''}>${esc(r.wo_number)}</td><td>${esc(r.assets?.name||"—")}</td><td>${esc(r.title)}</td><td>${esc(r.work_type)}</td><td>${badge(r.priority)}</td><td>${badge(r.status)}</td><td>${fmtDt(r.created_at)}</td></tr>`).join("")}
   </tbody></table>`;
+}
+
+/* ── Work Orders bulk selection (delete / close) ──────────────────── */
+let woSelected = new Set();
+function toggleWoSelect(id, checked){
+  if(checked) woSelected.add(id); else woSelected.delete(id);
+  renderWoBulkBar();
+}
+function toggleWoSelectAll(checked){
+  (window.__woCache||[]).forEach(r=>{ if(checked) woSelected.add(r.id); else woSelected.delete(r.id); });
+  renderWorkOrders();
+}
+function renderWoBulkBar(){
+  const box = document.getElementById("woBulkBar");
+  if(!box) return;
+  const n = woSelected.size;
+  if(!n){ box.innerHTML = ""; return; }
+  box.innerHTML = `
+    <span style="font-size:13px;color:var(--muted)">${n} selected</span>
+    <button class="btn sec" type="button" onclick="bulkCloseWos()">Close Selected</button>
+    ${isAdmin()?`<button class="btn danger" type="button" onclick="bulkDeleteWos()">Delete Selected</button>`:''}
+    <button class="btn sec" type="button" onclick="woSelected.clear();renderWorkOrders()">Clear</button>`;
+}
+async function bulkCloseWos(){
+  if(!woSelected.size) return;
+  if(!confirm(`Close ${woSelected.size} work order(s)? This sets Closed Work Order status and the closed-at timestamp on each.`)) return;
+  const ids = Array.from(woSelected);
+  const { error } = await sb.from("work_orders").update({ status:"closed", closed_at: nowIso() }).in("id", ids);
+  if(error){ alert(error.message); return; }
+  woSelected.clear();
+  renderWorkOrders();
+}
+async function bulkDeleteWos(){
+  if(!woSelected.size) return;
+  if(!confirm(`Permanently delete ${woSelected.size} work order(s)? This removes their parts, labor, and status history too, and cannot be undone.`)) return;
+  const ids = Array.from(woSelected);
+  const { error } = await sb.from("work_orders").delete().in("id", ids);
+  if(error){ alert(error.message); return; }
+  woSelected.clear();
+  renderWorkOrders();
 }
 
 /* ── Assets ─────────────────────────────────────────────────────── */
@@ -768,8 +813,32 @@ async function endDowntime(id){
 }
 
 /* ── Work Orders list ──────────────────────────────────────────── */
+let woTab = "all";
 async function renderWorkOrders(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+
+  if(woTab==="backlog"){
+    const { data, error } = await sb.from("v_work_order_backlog").select("*").order("rif_score",{ascending:false});
+    if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+    window.__woCache = data||[];
+    document.getElementById("content").innerHTML = `
+      <div class="panel">
+        <div class="ph"><h3>Work Orders (${(data||[]).length})</h3>
+          <div style="display:flex;gap:8px">
+            <button class="btn sec" onclick="exportWoCsv()">Export CSV</button>
+            <button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>
+          </div>
+        </div>
+        <div class="tabbar">
+          <button class="tabbtn ${woTab==='all'?'active':''}" onclick="woTab='all';renderWorkOrders()">All</button>
+          <button class="tabbtn ${woTab==='backlog'?'active':''}" onclick="woTab='backlog';renderWorkOrders()">Backlog (by priority)</button>
+        </div>
+        <div class="sub" style="padding:10px 18px 0">RIF score = asset criticality × work order priority × days still open. Highest score = work on this first.</div>
+        <div class="pb">${backlogTable(data||[])}</div>
+      </div>`;
+    return;
+  }
+
   const { data, error } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,total_cost,assets(name)").order("created_at",{ascending:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   window.__woCache = data||[];
@@ -781,8 +850,29 @@ async function renderWorkOrders(){
           <button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>
         </div>
       </div>
-      <div class="pb">${woTable(data||[])}</div>
+      <div class="tabbar">
+        <button class="tabbtn ${woTab==='all'?'active':''}" onclick="woTab='all';renderWorkOrders()">All</button>
+        <button class="tabbtn ${woTab==='backlog'?'active':''}" onclick="woTab='backlog';renderWorkOrders()">Backlog (by priority)</button>
+      </div>
+      <div class="actionbar" id="woBulkBar" style="padding:10px 18px 0"></div>
+      <div class="pb">${woTable(data||[], true)}</div>
     </div>`;
+  renderWoBulkBar();
+}
+function backlogTable(rows){
+  if(!rows.length) return `<div class="empty">Nothing in the backlog — no open work orders.</div>`;
+  return `<table><thead><tr><th>RIF Score</th><th>WO #</th><th>Asset</th><th>Title</th><th>Criticality</th><th>Priority</th><th>Status</th><th>Age</th></tr></thead><tbody>
+    ${rows.map(r=>`<tr class="rowlink" onclick="navigate('wo-detail','${r.id}')">
+      <td><b>${Number(r.rif_score).toFixed(0)}</b></td>
+      <td>${esc(r.wo_number)}</td>
+      <td>${esc(r.asset_name||"—")}</td>
+      <td>${esc(r.title)}</td>
+      <td>${badge(r.asset_criticality)}</td>
+      <td>${badge(r.priority)}</td>
+      <td>${badge(r.status)}</td>
+      <td>${Number(r.age_days).toFixed(1)}d</td>
+    </tr>`).join("")}
+  </tbody></table>`;
 }
 function exportWoCsv(){
   exportCsv("work_orders.csv", window.__woCache||[], [
