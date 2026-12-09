@@ -105,12 +105,12 @@ tr.rowlink:hover td{background:var(--panel2);cursor:pointer}
 .btn.danger{background:var(--danger);border-color:var(--danger)}
 .btn[disabled]{opacity:.45;cursor:not-allowed}
 .badge{display:inline-block;padding:3px 9px;border-radius:12px;font-size:11px;font-weight:600}
-.b-open,.b-operational,.b-true,.b-purchase_receipt,.b-return{background:#e5f5ec;color:var(--green)}
-.b-acknowledged,.b-under_maintenance,.b-on_hold,.b-calendar{background:#fff3da;color:var(--amber)}
+.b-open,.b-operational,.b-true,.b-purchase_receipt,.b-return,.b-active{background:#e5f5ec;color:var(--green)}
+.b-acknowledged,.b-under_maintenance,.b-on_hold,.b-calendar,.b-expiring_soon{background:#fff3da;color:var(--amber)}
 .b-repair_started,.b-meter{background:#e3f2fd;color:var(--blue)}
 .b-repair_completed,.b-verified{background:#eaf4ff;color:#2f6fb0}
 .b-production_restarted{background:#eef7ea;color:#3d8b3d}
-.b-down,.b-critical,.b-cancelled,.b-false,.b-issue{background:#fde8e8;color:var(--danger)}
+.b-down,.b-critical,.b-cancelled,.b-false,.b-issue,.b-expired{background:#fde8e8;color:var(--danger)}
 .b-closed,.b-low,.b-decommissioned,.b-adjustment{background:#eee;color:var(--muted)}
 .b-medium,.b-production_cycle{background:#fff3da;color:var(--amber)}
 .b-high{background:#ffe3d6;color:#c9602b}
@@ -238,6 +238,11 @@ function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;"
 function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString(); }catch(e){ return s; } }
 function fmtMoney(n){ if(n==null) return "—"; return Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
+function conditionBadge(score){
+  const labels = {1:"1 - Failed",2:"2 - Poor",3:"3 - Fair",4:"4 - Good",5:"5 - Excellent"};
+  const cls = score<=2 ? "critical" : score===3 ? "medium" : "open";
+  return `<span class="badge b-${cls}">${esc(labels[score]||score)}</span>`;
+}
 function nowIso(){ return new Date().toISOString(); }
 function pct(n,d){ return d ? (100*n/d) : null; }
 
@@ -568,6 +573,16 @@ function assetForm(a, submitFn, title, cancelRoute){
             ${["operational","down","under_maintenance","decommissioned"].map(v=>`<option value="${v}" ${a.status===v?"selected":""}>${v.replace(/_/g," ")}</option>`).join("")}
           </select>
         </div>
+        <h3 style="font-size:13px;margin:20px 0 6px">Financial / Lifecycle</h3>
+        <div class="frow2">
+          <div class="frow"><label>Purchase Date</label><input id="a_purchase_date" type="date" value="${a.purchase_date||""}"></div>
+          <div class="frow"><label>Purchase Cost</label><input id="a_purchase_cost" type="number" step="0.01" value="${a.purchase_cost??""}"></div>
+        </div>
+        <div class="frow2">
+          <div class="frow"><label>Useful Life (years)</label><input id="a_useful_life" type="number" step="0.5" value="${a.useful_life_years??""}"></div>
+          <div class="frow"><label>Salvage Value</label><input id="a_salvage" type="number" step="0.01" value="${a.salvage_value??0}"></div>
+        </div>
+        <div class="frow"><label>Warranty Expiry</label><input id="a_warranty" type="date" value="${a.warranty_expiry||""}"></div>
         <div class="ferr" id="a_err"></div>
         <button class="btn" type="submit">Save Asset</button>
         <button class="btn sec" type="button" onclick="navigate('${cancelRoute}')" style="margin-left:8px">Cancel</button>
@@ -654,6 +669,11 @@ function readAssetForm(){
     production_line: document.getElementById("a_line").value.trim()||null,
     criticality: document.getElementById("a_crit").value,
     status: document.getElementById("a_status").value,
+    purchase_date: document.getElementById("a_purchase_date").value||null,
+    purchase_cost: document.getElementById("a_purchase_cost").value ? Number(document.getElementById("a_purchase_cost").value) : null,
+    useful_life_years: document.getElementById("a_useful_life").value ? Number(document.getElementById("a_useful_life").value) : null,
+    salvage_value: document.getElementById("a_salvage").value ? Number(document.getElementById("a_salvage").value) : 0,
+    warranty_expiry: document.getElementById("a_warranty").value||null,
   };
 }
 
@@ -705,11 +725,13 @@ async function submitEditAsset(e){
 /* ── Asset detail (reliability, QR, cost, history) ─────────────── */
 async function renderAssetDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: a, error }, { data: rel }, { data: wos }, { data: downtimes }] = await Promise.all([
+  const [{ data: a, error }, { data: rel }, { data: wos }, { data: downtimes }, { data: fin }, { data: conditionLog }] = await Promise.all([
     sb.from("assets").select("*").eq("id", currentAssetId).single(),
     sb.from("v_asset_reliability").select("*").eq("asset_id", currentAssetId).maybeSingle(),
     sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,total_cost").eq("asset_id", currentAssetId).order("created_at",{ascending:false}),
     sb.from("asset_downtime").select("*").eq("asset_id", currentAssetId).order("started_at",{ascending:false}),
+    sb.from("v_asset_financials").select("*").eq("asset_id", currentAssetId).maybeSingle(),
+    sb.from("asset_condition_log").select("*, logged_by_profile:logged_by(full_name)").eq("asset_id", currentAssetId).order("logged_at",{ascending:false}),
   ]);
   if(error || !a){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Asset not found.")}</div>`; return; }
   const totalCost = (wos||[]).reduce((s,w)=>s+Number(w.total_cost||0),0);
@@ -724,6 +746,12 @@ async function renderAssetDetail(){
         <div class="s"><div class="l">Avg MTTR</div><div class="v">${rel?.mttr_hours!=null?Number(rel.mttr_hours).toFixed(1)+"h":"—"}</div></div>
         <div class="s"><div class="l">Total downtime</div><div class="v">${rel?.total_downtime_hours!=null?Number(rel.total_downtime_hours).toFixed(1)+"h":"—"}</div></div>
         <div class="s"><div class="l">Total maint. cost</div><div class="v">${fmtMoney(totalCost)}</div></div>
+      </div>
+      <div class="statgrid">
+        <div class="s"><div class="l">Book Value</div><div class="v">${fin?.book_value!=null?fmtMoney(fin.book_value):"—"}</div></div>
+        <div class="s"><div class="l">Accum. Depreciation</div><div class="v">${fin?.accumulated_depreciation!=null?fmtMoney(fin.accumulated_depreciation):"—"}</div></div>
+        <div class="s"><div class="l">Warranty</div><div class="v">${fin?.warranty_status?badge(fin.warranty_status):"—"}</div></div>
+        <div class="s"><div class="l">Condition</div><div class="v">${fin?.latest_condition_score?conditionBadge(fin.latest_condition_score):"—"}</div></div>
       </div>
       <div class="frow2">
         <div><label style="display:block;font-size:12.5px;font-weight:600;margin-bottom:6px">QR Code (asset code)</label><canvas id="qrCanvas"></canvas></div>
@@ -764,6 +792,24 @@ async function renderAssetDetail(){
         </tr>`).join("") || '<tr><td colspan="6" style="color:var(--muted)">No downtime logged yet.</td></tr>'}
       </tbody></table>
 
+      <h3 style="font-size:13px;margin:18px 0 6px">Condition Monitoring</h3>
+      <div style="display:grid;grid-template-columns:140px 1fr auto;gap:8px;align-items:end;margin-bottom:10px">
+        <div class="frow" style="margin:0"><label>Score</label>
+          <select id="cond_score">
+            <option value="5">5 - Excellent</option>
+            <option value="4">4 - Good</option>
+            <option value="3" selected>3 - Fair</option>
+            <option value="2">2 - Poor</option>
+            <option value="1">1 - Failed/Critical</option>
+          </select>
+        </div>
+        <div class="frow" style="margin:0"><label>Note</label><input id="cond_note" placeholder="What did you observe?"></div>
+        <button class="btn sec" type="button" onclick="logCondition()">Log Reading</button>
+      </div>
+      <table><thead><tr><th>Score</th><th>Note</th><th>Logged By</th><th>Date</th></tr></thead><tbody>
+        ${(conditionLog||[]).map(c=>`<tr><td>${conditionBadge(c.score)}</td><td>${esc(c.note||"—")}</td><td>${esc(c.logged_by_profile?.full_name||"—")}</td><td>${fmtDt(c.logged_at)}</td></tr>`).join("") || '<tr><td colspan="4" style="color:var(--muted)">No condition readings logged yet.</td></tr>'}
+      </tbody></table>
+
       <h3 style="font-size:13px;margin:18px 0 6px">Work Order History</h3>
       ${woTable(wos||[])}
       ${isManager()?`<button class="btn sec" style="margin-top:14px" onclick="navigate('assets-edit','${a.id}')">Edit Asset</button>`:''}
@@ -790,6 +836,18 @@ async function removeAssetLink(idx){
   const { data: a } = await sb.from("assets").select("manual_urls").eq("id", currentAssetId).single();
   const urls = (a?.manual_urls||[]).filter((_,i)=>i!==idx);
   await sb.from("assets").update({ manual_urls: urls }).eq("id", currentAssetId);
+  navigate("asset-detail", currentAssetId);
+}
+
+async function logCondition(){
+  const payload = {
+    asset_id: currentAssetId,
+    score: Number(document.getElementById("cond_score").value),
+    note: document.getElementById("cond_note").value.trim()||null,
+    logged_by: session?.user?.id || null,
+  };
+  const { error } = await sb.from("asset_condition_log").insert(payload);
+  if(error){ alert(error.message); return; }
   navigate("asset-detail", currentAssetId);
 }
 

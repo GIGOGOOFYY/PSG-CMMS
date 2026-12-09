@@ -98,6 +98,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Statistics page). Admin · Users also gets a small "Crafts / Trades" panel to add/remove
   crafts. Not safe to re-run as-is (creates the `crafts` table and its policies fresh) — only
   run it once.
+- `0013_asset_lifecycle.sql` — adds asset depreciation, condition monitoring, and warranty
+  tracking. New `assets` columns: `purchase_date`, `purchase_cost`, `salvage_value`,
+  `useful_life_years`, `warranty_expiry` (all editable on the Add/Edit Asset form). New
+  `asset_condition_log` table — a running 1-5 condition score + note history per asset,
+  logged from the Asset Detail page (not just a single current value, so degradation over
+  time is visible). New `v_asset_financials` view computes straight-line book value /
+  accumulated depreciation, a warranty status (`active`/`expiring_soon` within 30 days
+  /`expired`), and the latest condition score — all shown as KPI tiles on Asset Detail. Not
+  safe to re-run as-is (creates `asset_condition_log` and its policies fresh) — only run it
+  once.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
