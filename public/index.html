@@ -1382,11 +1382,56 @@ async function renderInventory(){
   document.getElementById("content").innerHTML = `
     <div class="tabbar">
       <button class="tabbtn ${invTab==='parts'?'active':''}" onclick="invTab='parts';renderInventory()">Spare Parts</button>
+      <button class="tabbtn ${invTab==='reorder'?'active':''}" onclick="invTab='reorder';renderInventory()">Reorder Planning (EOQ/ROP)</button>
       <button class="tabbtn ${invTab==='vendors'?'active':''}" onclick="invTab='vendors';renderInventory()">Vendors</button>
     </div>
     <div id="invBody" style="padding-top:14px"><div class="empty">Loading…</div></div>`;
   if(invTab==="parts") await renderSpareParts();
+  else if(invTab==="reorder") await renderReorderPlanning();
   else await renderVendors();
+}
+async function renderReorderPlanning(){
+  const { data, error } = await sb.from("v_spare_parts_eoq").select("*").order("part_code");
+  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const canWrite = canManageInventory();
+  document.getElementById("invBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Reorder Planning (${(data||[]).length})</h3></div>
+      <div class="sub" style="padding:10px 18px 0">
+        EOQ (order size) and ROP (reorder point) are calculated from actual issue history —
+        parts with no usage yet show "—" until there's data. Ordering cost, holding %, lead
+        time and safety days are per-part inputs you can tune below.
+      </div>
+      <div class="pb">
+        ${(data||[]).length ? `<table><thead><tr>
+          <th>Part</th><th>Stock</th><th>Avg Daily Use</th><th>EOQ</th><th>Calc. ROP</th>
+          <th>Order Cost</th><th>Holding %/yr</th><th>Lead Days</th><th>Safety Days</th><th></th>
+        </tr></thead><tbody>
+          ${data.map(p=>`<tr>
+            <td>${esc(p.part_code)} — ${esc(p.name)}</td>
+            <td>${p.stock_quantity}</td>
+            <td>${p.avg_daily_usage!=null?Number(p.avg_daily_usage).toFixed(2):"—"}</td>
+            <td><b>${p.eoq!=null?Number(p.eoq).toFixed(0):"—"}</b></td>
+            <td><b>${p.calculated_rop!=null?Number(p.calculated_rop).toFixed(0):"—"}</b></td>
+            <td><input type="number" step="0.01" value="${p.ordering_cost||0}" style="width:70px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','ordering_cost',this.value)"></td>
+            <td><input type="number" step="0.01" value="${p.holding_cost_pct||0}" style="width:60px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','holding_cost_pct',this.value)"></td>
+            <td><input type="number" step="1" value="${p.lead_time_days||0}" style="width:55px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','lead_time_days',this.value)"></td>
+            <td><input type="number" step="1" value="${p.safety_stock_days||0}" style="width:55px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','safety_stock_days',this.value)"></td>
+            <td>${canWrite && p.calculated_rop!=null?`<button class="btn sec sm" onclick="applyRopToReorderLevel('${p.part_id}', ${Number(p.calculated_rop).toFixed(0)})">Use as Reorder Level</button>`:''}</td>
+          </tr>`).join("")}
+        </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
+      </div>
+    </div>`;
+}
+async function updatePartEoqField(partId, field, value){
+  const { error } = await sb.from("spare_parts").update({ [field]: Number(value)||0 }).eq("id", partId);
+  if(error){ alert(error.message); return; }
+  renderReorderPlanning();
+}
+async function applyRopToReorderLevel(partId, ropValue){
+  const { error } = await sb.from("spare_parts").update({ reorder_level: ropValue }).eq("id", partId);
+  if(error){ alert(error.message); return; }
+  renderReorderPlanning();
 }
 
 async function renderSpareParts(){

@@ -108,6 +108,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   /`expired`), and the latest condition score — all shown as KPI tiles on Asset Detail. Not
   safe to re-run as-is (creates `asset_condition_log` and its policies fresh) — only run it
   once.
+- `0014_eoq_rop_inventory.sql` — adds EOQ (Economic Order Quantity) and ROP (Reorder Point)
+  math to spare parts, computed from actual issue history rather than guessed. New
+  `spare_parts` columns: `ordering_cost`, `holding_cost_pct` (annual holding cost as a % of
+  unit cost, default 20%), `lead_time_days` (default 7), `safety_stock_days` (default 3) — all
+  tunable per part. New `v_spare_parts_eoq` view computes average daily usage, EOQ
+  (`sqrt(2 × annual demand × ordering cost / holding cost per unit)`), and a calculated ROP
+  (`daily usage × (lead time + safety days)`), shown on a new "Reorder Planning" tab on the
+  Inventory page with a one-click "Use as Reorder Level" button per part. A part with no
+  issue history yet shows "—" instead of a misleading zero. Safe to re-run
+  (`create or replace view`, guarded `add column if not exists`).
 
 Run them in order, once each, in the Supabase SQL Editor.
 
