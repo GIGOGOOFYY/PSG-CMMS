@@ -144,6 +144,17 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   panel on Admin · Users. Safe to re-run (guarded `add column if not exists`,
   `create or replace view`) except the `technicians` table and its policies, which
   error if they already exist.
+- `0018_assign_contractor_and_wo_ui.sql` — adds `work_orders.assigned_contractor_id` so
+  a work order can be assigned to a non-login technician (0017), not just logged-in
+  staff — the "Assign technician" dropdown is now grouped the same way the Labor
+  section already was. A work order uses exactly one of `assigned_to` /
+  `assigned_contractor_id`, enforced by a check constraint. Safe to re-run except the
+  check constraint, which errors if it already exists. Paired with front-end changes:
+  the "Required craft" box was removed from the work order detail page (it wasn't
+  pulling its weight — crafts/PM plans still carry a required craft, it's just not a
+  manually-edited field per work order anymore), and "Mark Production Restarted" now
+  auto-fills `labor_hours`/`labor_cost` from the logged labor entries at that moment
+  (still editable afterward if needed) — no SQL involved in that part.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
