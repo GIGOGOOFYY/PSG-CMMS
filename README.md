@@ -5,17 +5,21 @@ reporting, work orders, and reliability KPIs (MTTR / MTBF / MTTF / MTTD / MTTA /
 
 Built the same way as PSG's other internal web apps (CRM, Production Planning, Windows
 Quotation): a single `public/index.html` file — vanilla JS, no build step — talking
-directly to Supabase from the browser, deployed as a Cloudflare Worker serving static
-assets.
+directly to Supabase from the browser, deployed as a Cloudflare Pages site.
+
+**Live at: https://psg-cmms.pages.dev**
 
 ## Stack
 
 - **Frontend:** one HTML file (`public/index.html`), Supabase JS loaded from CDN. No npm
-  build, no bundler, no `node_modules` needed to run the app itself — only to deploy it.
+  build, no bundler, no `node_modules` needed to run the app itself.
 - **Database/Auth:** Supabase (Postgres + Row Level Security), project `hrtkrkhcizkqivnldzfj`
   (`https://hrtkrkhcizkqivnldzfj.supabase.co`) — separate from the CRM's Supabase project.
-- **Hosting:** Cloudflare Workers, static assets (`wrangler.toml` → `[assets]`), connected to
-  this GitHub repo for auto-deploy on push.
+- **Hosting:** Cloudflare Pages, connected to this GitHub repo (branch `main`, build output
+  directory `public`, no build command) for auto-deploy on every push. `wrangler.toml` and
+  the `npm run deploy` script are left over from an earlier Cloudflare Workers deployment of
+  the same code and are unused now — safe to ignore (or delete) unless you want that
+  Worker (`psg-cmms.<account>.workers.dev`) back as a separate copy.
 
 ## First-time setup
 
@@ -130,11 +134,8 @@ No build step: edit `public/index.html` directly and refresh the browser.
 
 ## Deploy
 
-Push to `main` on GitHub (Cloudflare Pages/Workers auto-deploys), or run:
-
-```
-npm run deploy
-```
+Push to `main` on GitHub — Cloudflare Pages auto-deploys to
+https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
 
 ## Domain model (see `supabase/migrations/0001_init_schema.sql` for full detail)
 
