@@ -152,7 +152,7 @@ form.card{padding:18px;max-width:680px}
     <div class="lurl">Maintenance Management · Pakistan Safety Glass</div>
     <div class="ltitle">SIGN IN</div>
     <div id="loginFormWrap">
-      <div class="lf-row"><label>Email / Login ID</label><input id="li_email" type="text" placeholder="you@company.com"></div>
+      <div class="lf-row"><label>Username</label><input id="li_email" type="text" placeholder="e.g. Munis"></div>
       <div class="lf-row"><label>Password</label><input id="li_pass" type="password" placeholder="••••••••"></div>
       <button class="lbtn" id="li_btn" onclick="doLogin()">LOGIN</button>
       <div class="lerr" id="li_err"></div>
@@ -262,12 +262,22 @@ function initSupabase(){
 }
 
 async function doLogin(){
-  const email = document.getElementById("li_email").value.trim();
+  const idRaw = document.getElementById("li_email").value.trim();
   const pass = document.getElementById("li_pass").value;
   const errEl = document.getElementById("li_err");
   errEl.textContent = "";
-  if(!email || !pass){ errEl.textContent = "Enter email and password."; return; }
+  if(!idRaw || !pass){ errEl.textContent = "Enter username and password."; return; }
   document.getElementById("li_btn").textContent = "Signing in…";
+  let email = idRaw;
+  if(!idRaw.includes("@")){
+    const { data: resolved, error: resolveErr } = await sb.rpc("username_to_email", { p_username: idRaw });
+    if(resolveErr || !resolved){
+      document.getElementById("li_btn").textContent = "LOGIN";
+      errEl.textContent = "No account found for that username.";
+      return;
+    }
+    email = resolved;
+  }
   const { data, error } = await sb.auth.signInWithPassword({ email, password: pass });
   document.getElementById("li_btn").textContent = "LOGIN";
   if(error){ errEl.textContent = error.message; return; }
@@ -1759,13 +1769,14 @@ async function renderAdminUsers(){
       <div class="pb">
         <form id="addUserForm" class="card" style="display:none;padding:16px 18px;border-bottom:1px solid var(--line)" onsubmit="submitAddUser(event)">
           <div class="frow2">
-            <div class="frow"><label>Full name *</label><input id="nu_name" required></div>
-            <div class="frow"><label>Email (optional — leave blank to auto-generate a login ID)</label><input id="nu_email" type="text" placeholder="e.g. sufyan@gmail.com, or leave blank"></div>
+            <div class="frow"><label>Full name *</label><input id="nu_name" oninput="suggestUsername()" required></div>
+            <div class="frow"><label>Username * (what they'll type to log in)</label><input id="nu_username" placeholder="e.g. Munis" required></div>
           </div>
           <div class="frow2">
             <div class="frow"><label>Temporary password *</label><input id="nu_password" type="text" required placeholder="min. 6 characters"></div>
             <div class="frow"><label>Department</label><input id="nu_department"></div>
           </div>
+          <div class="frow"><label>Real email (optional — for your records only, not used to log in)</label><input id="nu_email" type="text" placeholder="e.g. sufyan@gmail.com, or leave blank"></div>
           <div class="frow"><label>Role</label>
             <select id="nu_role">${ROLES.map(r=>`<option value="${r}">${r.replace(/_/g," ")}</option>`).join("")}</select>
           </div>
@@ -1774,15 +1785,16 @@ async function renderAdminUsers(){
           <button class="btn sec" type="button" onclick="toggleAddUserForm(false)" style="margin-left:8px">Cancel</button>
           <div style="font-size:11.5px;color:var(--muted);margin-top:10px">
             Leaving Email blank auto-generates a login ID (shown once after creation, along with the password, to pass on to the user).
+            The user logs in with their Username and this password, not an email address.
             Requires the <code>admin-create-user</code> Edge Function to be deployed — see README.md.
-            Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; they'll appear below automatically.
+            Alternatively, create the user in Supabase Dashboard → Authentication → Users → Add user; a username is generated for them automatically.
             Deleting a user (below) requires the <code>admin-delete-user</code> Edge Function.
           </div>
         </form>
-        <table><thead><tr><th>Name</th><th>Email</th><th>Department</th><th>Role</th><th>Craft</th><th>Active</th><th></th></tr></thead><tbody>
+        <table><thead><tr><th>Name</th><th>Username</th><th>Department</th><th>Role</th><th>Craft</th><th>Active</th><th></th></tr></thead><tbody>
         ${(data||[]).map(u=>`<tr class="userrow">
           <td>${esc(u.full_name)}</td>
-          <td>${esc(u.email||"—")}</td>
+          <td><input style="width:110px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(u.username||"")}" onchange="updateUserField('${u.id}','username',this.value.trim())"></td>
           <td><input style="width:120px;padding:5px 8px;border:1px solid #c7cfd6;border-radius:5px;font-size:12.5px" value="${esc(u.department||"")}" onchange="updateUserField('${u.id}','department',this.value)"></td>
           <td><select onchange="updateUserField('${u.id}','role',this.value)">${ROLES.map(r=>`<option value="${r}" ${u.role===r?"selected":""}>${r.replace(/_/g," ")}</option>`).join("")}</select></td>
           <td><select onchange="updateUserField('${u.id}','craft_id',this.value||null)">${craftOptions(u.craft_id)}</select></td>
@@ -1827,21 +1839,31 @@ function toggleAddUserForm(force){
   f.style.display = show ? "block" : "none";
 }
 
-function makeLoginEmail(rawEmail, fullName){
-  const raw = (rawEmail||"").trim();
-  if(raw.includes("@")) return raw.toLowerCase();
-  const base = (raw || fullName || "user").toLowerCase().replace(/[^a-z0-9]+/g,".").replace(/^\.+|\.+$/g,"") || "user";
-  const suffix = Math.floor(1000+Math.random()*9000);
-  return `${base}.${suffix}@psg-cmms.local`;
+function slugifyUsername(s){
+  return (s||"").toLowerCase().replace(/[^a-z0-9]+/g,"").slice(0,30);
 }
+function suggestUsername(){
+  const unameEl = document.getElementById("nu_username");
+  if(unameEl.dataset.touched) return; // don't overwrite something the admin already typed
+  unameEl.value = slugifyUsername(document.getElementById("nu_name").value);
+}
+(function wireUsernameTouch(){
+  document.addEventListener("input", e=>{
+    if(e.target && e.target.id === "nu_username") e.target.dataset.touched = "1";
+  });
+})();
 async function submitAddUser(e){
   e.preventDefault();
   const errEl = document.getElementById("nu_err");
   errEl.textContent = "";
   const fullName = document.getElementById("nu_name").value.trim();
+  const username = slugifyUsername(document.getElementById("nu_username").value);
+  if(!username){ errEl.textContent = "Enter a username."; return; }
+  const realEmail = document.getElementById("nu_email").value.trim();
   const payload = {
     full_name: fullName,
-    email: makeLoginEmail(document.getElementById("nu_email").value, fullName),
+    username,
+    email: realEmail || `${username}@psg-cmms.local`,
     password: document.getElementById("nu_password").value,
     department: document.getElementById("nu_department").value.trim(),
     role: document.getElementById("nu_role").value,
@@ -1854,7 +1876,7 @@ async function submitAddUser(e){
     return;
   }
   if(data?.error){ errEl.textContent = data.error; return; }
-  alert(`User created. Login ID: ${payload.email}\nPassword: ${payload.password}\n\nShare these with ${fullName} — write them down now, this won't be shown again.`);
+  alert(`User created.\nUsername: ${username}\nPassword: ${payload.password}\n\nShare these with ${fullName} — write them down now, this won't be shown again.`);
   navigate("admin-users");
 }
 
@@ -1872,8 +1894,15 @@ async function deleteUser(userId, fullName){
 }
 
 async function updateUserField(userId, field, value){
+  if(field==="username") value = slugifyUsername(value);
   const { error } = await sb.from("profiles").update({ [field]: value }).eq("id", userId);
-  if(error){ alert(error.message); return; }
+  if(error){
+    const msg = (field==="username" && /duplicate key|unique/i.test(error.message))
+      ? "That username is already taken." : error.message;
+    alert(msg);
+    navigate("admin-users");
+    return;
+  }
   if(userId === session?.user?.id && field==="role"){
     profile.role = value;
     document.getElementById("sb_role").textContent = value.replace(/_/g," ");

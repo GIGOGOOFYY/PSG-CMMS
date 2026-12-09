@@ -64,6 +64,7 @@ Deno.serve(async (req) => {
     const email = (body.email || "").trim().toLowerCase();
     const password = body.password || "";
     const full_name = (body.full_name || "").trim();
+    const username = (body.username || "").trim().toLowerCase().replace(/[^a-z0-9]+/g, "");
     const role = body.role || "machine_operator";
     const department = (body.department || "").trim() || null;
     const ROLES = [
@@ -71,8 +72,8 @@ Deno.serve(async (req) => {
       "mechanical_technician","electrical_technician","utility_technician",
       "storekeeper","production_manager","machine_operator",
     ];
-    if (!email || !password || !full_name) {
-      return json({ error: "Full name, email and a temporary password are required." }, 400);
+    if (!email || !password || !full_name || !username) {
+      return json({ error: "Full name, username and a temporary password are required." }, 400);
     }
     if (password.length < 6) {
       return json({ error: "Password must be at least 6 characters." }, 400);
@@ -81,9 +82,15 @@ Deno.serve(async (req) => {
       return json({ error: "Unknown role." }, 400);
     }
 
-    // 4. Create the auth user (this also fires the 0004 trigger, which
+    // 3b. Username must be unique (case-insensitive) — check before creating
+    //     the auth user so we don't leave a stray auth account behind.
+    const { data: existingUsername } = await admin
+      .from("profiles").select("id").ilike("username", username).maybeSingle();
+    if (existingUsername) return json({ error: "That username is already taken." }, 400);
+
+    // 4. Create the auth user (this also fires the 0004/0016 trigger, which
     //    inserts a default profiles row — we overwrite it below with the
-    //    chosen role/department so the two never disagree).
+    //    chosen role/department/username so the two never disagree).
     const { data: created, error: createErr } = await admin.auth.admin.createUser({
       email, password, email_confirm: true,
       user_metadata: { full_name },
@@ -92,7 +99,7 @@ Deno.serve(async (req) => {
 
     const newId = created.user!.id;
     const { error: upsertErr } = await admin.from("profiles").upsert({
-      id: newId, full_name, email, role, department, is_active: true,
+      id: newId, full_name, email, role, department, is_active: true, username,
     });
     if (upsertErr) return json({ error: upsertErr.message }, 400);
 

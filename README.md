@@ -124,6 +124,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   "permission denied for table profiles" error the `admin-create-user` Edge Function
   hit even with the correct service_role key — the usual Supabase default grants on
   the public schema had been missing. Safe to re-run any time.
+- `0016_username_login.sql` — switches login from a full email address to a short
+  username (e.g. "Munis"). Adds `profiles.username` (unique, case-insensitive),
+  backfills one for every existing user (from their full name, falling back to their
+  email), updates the 0004 auto-create-profile trigger to assign one too, and adds a
+  public `username_to_email(username)` RPC the login screen calls to resolve a
+  username to its backing auth email just before signing in — it returns only that
+  one email string, nothing else, and only for active accounts. Not safe to re-run
+  as-is (the backfill loop only touches rows with no username yet, so re-running is
+  harmless, but the `alter column ... set not null` will error if anything slipped
+  through — check for `null` usernames first if you ever re-run it).
 
 Run them in order, once each, in the Supabase SQL Editor.
 
