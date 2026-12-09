@@ -78,6 +78,17 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Rebuilds the `wo_status` enum and the `v_work_order_kpis` view that depends on it — not
   safe to re-run as-is (rerunning would fail trying to recreate a type/column that already
   exists), so only run it once.
+- `0010_rif_backlog.sql` — adds `v_work_order_backlog`, a view scoring every open work order
+  by RIF (asset criticality weight × WO priority weight × days still open, each
+  low/medium/high/critical level worth 1-4), surfaced as the "Backlog (by priority)" tab on
+  the Work Orders page. Safe to re-run (`create or replace view`/`function`).
+- `0011_pm_scheduler_cron.sql` — turns "Generate Due Work Orders" into a real background job.
+  Adds `generate_due_pm_work_orders()` (same logic as the old manual button: creates a work
+  order for every active, calendar-based PM plan past its `next_due_at`, then rolls the due
+  date forward) and schedules it via `pg_cron` to run every night at **1 AM Asia/Karachi**
+  (`20:00 UTC`) — no clicking required. The PM Plans page still has a "Generate Now" button
+  for forcing an extra run in between. Enables the `pg_cron` extension if it isn't already on
+  for this project. Safe to re-run (the cron job is unscheduled and re-created each time).
 
 Run them in order, once each, in the Supabase SQL Editor.
 

@@ -1193,10 +1193,11 @@ async function renderPmPlans(){
     <div class="panel">
       <div class="ph"><h3>PM Plans (${all.length})</h3>
         <div style="display:flex;gap:8px">
-          ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()">Generate Due Work Orders (${pending.length} due)</button>`:''}
+          ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()" title="Runs automatically every night at 1 AM — use this only to force a run right now">Generate Now (${pending.length} due)</button>`:''}
           ${isManager()?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
         </div>
       </div>
+      <div class="sub" style="padding:0 18px 10px">Due PM plans are turned into work orders automatically every night at 1 AM — the button above is only for forcing an extra run in between.</div>
       <div class="pb">
         <div style="margin-bottom:12px">
           <button class="tabbtn ${pmTab==='pending'?'active':''}" onclick="pmTab='pending';renderPmPlans()">Pending / Scheduled (${pending.length})</button>
