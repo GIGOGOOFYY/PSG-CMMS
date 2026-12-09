@@ -118,6 +118,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Inventory page with a one-click "Use as Reorder Level" button per part. A part with no
   issue history yet shows "—" instead of a misleading zero. Safe to re-run
   (`create or replace view`, guarded `add column if not exists`).
+- `0015_fix_table_grants.sql` — re-applies standard Postgres grants (`all on all
+  tables/sequences/routines in schema public`) to `postgres`, `anon`, `authenticated`
+  and `service_role`, plus matching default privileges for future tables. Fixes a
+  "permission denied for table profiles" error the `admin-create-user` Edge Function
+  hit even with the correct service_role key — the usual Supabase default grants on
+  the public schema had been missing. Safe to re-run any time.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
