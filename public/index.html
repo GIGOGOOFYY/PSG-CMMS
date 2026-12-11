@@ -1708,36 +1708,49 @@ async function renderVendors(){
   const { data, error } = await sb.from("vendors").select("*").order("name");
   if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   const canWrite = isManager();
+  window.__vendorsCache = data||[];
   document.getElementById("invBody").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Vendors (${(data||[]).length})</h3>${canWrite?`<button class="btn" onclick="showAddVendorForm()">+ Add Vendor</button>`:''}</div>
       <div class="pb" id="vendorFormBox"></div>
       <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th></tr></thead><tbody>
-          ${data.map(v=>`<tr><td>${esc(v.name)}</td><td>${esc(v.contact_name||"—")}</td><td>${esc(v.phone||"—")}</td><td>${esc(v.email||"—")}</td></tr>`).join("")}
+        ${(data||[]).length ? `<table><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th>${canWrite?'<th></th>':''}</tr></thead><tbody>
+          ${data.map(v=>`<tr><td>${esc(v.name)}</td><td>${esc(v.contact_name||"—")}</td><td>${esc(v.phone||"—")}</td><td>${esc(v.email||"—")}</td>${canWrite?`<td style="white-space:nowrap"><button class="btn sec sm" onclick="editVendor('${v.id}')">Edit</button> <button class="btn danger sm" onclick="deleteVendor('${v.id}','${esc(v.name).replace(/'/g,"&#39;")}')">Delete</button></td>`:''}</tr>`).join("")}
         </tbody></table>` : `<div class="empty">No vendors yet.</div>`}
       </div>
     </div>`;
 }
 
-function showAddVendorForm(){
+function showAddVendorForm(){ showVendorForm(null); }
+
+function editVendor(id){
+  const v = (window.__vendorsCache||[]).find(x=>x.id===id);
+  if(v) showVendorForm(v);
+}
+
+function showVendorForm(vendor){
+  const editing = !!vendor;
   document.getElementById("vendorFormBox").innerHTML = `
-    <form class="card" style="padding:14px 18px" onsubmit="submitAddVendor(event)">
+    <form class="card" style="padding:14px 18px" onsubmit="submitVendorForm(event, ${editing?`'${vendor.id}'`:'null'})">
+      ${editing?`<h4 style="margin:0 0 10px">Edit Vendor — ${esc(vendor.name)}</h4>`:''}
       <div class="frow2">
-        <div class="frow"><label>Vendor Name *</label><input id="v_name" required></div>
-        <div class="frow"><label>Contact Name</label><input id="v_contact"></div>
+        <div class="frow"><label>Vendor Name *</label><input id="v_name" required value="${editing?esc(vendor.name):''}"></div>
+        <div class="frow"><label>Contact Name</label><input id="v_contact" value="${editing?esc(vendor.contact_name||''):''}"></div>
       </div>
       <div class="frow2">
-        <div class="frow"><label>Phone</label><input id="v_phone"></div>
-        <div class="frow"><label>Email</label><input id="v_email" type="email"></div>
+        <div class="frow"><label>Phone</label><input id="v_phone" value="${editing?esc(vendor.phone||''):''}"></div>
+        <div class="frow"><label>Email</label><input id="v_email" type="email" value="${editing?esc(vendor.email||''):''}"></div>
       </div>
-      <div class="frow"><label>Address</label><input id="v_address"></div>
+      <div class="frow"><label>Address</label><input id="v_address" value="${editing?esc(vendor.address||''):''}"></div>
       <div class="ferr" id="v_err"></div>
-      <button class="btn" type="submit">Save Vendor</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn" type="submit">Save Vendor</button>
+        ${editing?`<button class="btn sec" type="button" onclick="document.getElementById('vendorFormBox').innerHTML=''">Cancel</button>`:''}
+      </div>
     </form>`;
 }
 
-async function submitAddVendor(e){
+async function submitVendorForm(e, vendorId){
   e.preventDefault();
   const errEl = document.getElementById("v_err");
   const payload = {
@@ -1747,8 +1760,18 @@ async function submitAddVendor(e){
     email: document.getElementById("v_email").value.trim()||null,
     address: document.getElementById("v_address").value.trim()||null,
   };
-  const { error } = await sb.from("vendors").insert(payload);
+  const { error } = vendorId
+    ? await sb.from("vendors").update(payload).eq("id", vendorId)
+    : await sb.from("vendors").insert(payload);
   if(error){ errEl.textContent = error.message; return; }
+  document.getElementById("vendorFormBox").innerHTML = "";
+  renderVendors();
+}
+
+async function deleteVendor(id, name){
+  if(!confirm(`Delete vendor "${name}"? Any spare parts using this vendor will keep their other details but show no vendor. This cannot be undone.`)) return;
+  const { error } = await sb.from("vendors").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
   renderVendors();
 }
 
