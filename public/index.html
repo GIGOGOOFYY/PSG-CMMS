@@ -1024,12 +1024,13 @@ async function renderWoDetail(){
     sb.from("technicians").select("id,full_name,hourly_rate").eq("is_active", true).order("full_name"),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
+  const assignableStaff = (techs||[]).filter(t=>t.role!=="super_admin");
   const assigneeOptions =
-    `<optgroup label="Staff">${(techs||[]).map(t=>`<option value="p:${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("")}</optgroup>` +
-    `<optgroup label="Technicians (no login)">${(contractors||[]).map(t=>`<option value="t:${t.id}" ${wo.assigned_contractor_id===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("")}</optgroup>`;
+    `<optgroup label="Staff">${assignableStaff.map(t=>`<option value="p:${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Technician">${(contractors||[]).map(t=>`<option value="t:${t.id}" ${wo.assigned_contractor_id===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("")}</optgroup>`;
   const laborTechOptions =
-    `<optgroup label="Staff">${(techs||[]).map(t=>`<option value="p:${t.id}">${esc(t.full_name)}</option>`).join("")}</optgroup>` +
-    `<optgroup label="Technicians (no login)">${(contractors||[]).map(t=>`<option value="t:${t.id}" data-rate="${t.hourly_rate||0}">${esc(t.full_name)}</option>`).join("")}</optgroup>`;
+    `<optgroup label="Staff">${assignableStaff.map(t=>`<option value="p:${t.id}">${esc(t.full_name)}</option>`).join("")}</optgroup>` +
+    `<optgroup label="Technician">${(contractors||[]).map(t=>`<option value="t:${t.id}" data-rate="${t.hourly_rate||0}">${esc(t.full_name)}</option>`).join("")}</optgroup>`;
   const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
   const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
   const laborTotalCost = (laborRows||[]).reduce((s,l)=>s+Number(l.cost||0),0);
@@ -1276,22 +1277,25 @@ async function renderPmPlans(){
     completed = wos||[];
   }
 
-  const planRow = p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button>`:''}</td></tr>`;
+  const planRow = p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td style="white-space:nowrap">${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button> <button class="btn danger sm" onclick="deletePmPlan('${p.id}','${esc(p.name).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`;
   const planTable = rows => rows.length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Trigger</th><th>Next Due</th><th>Active</th><th></th></tr></thead><tbody>${rows.map(planRow).join("")}</tbody></table>` : `<div class="empty">Nothing here.</div>`;
 
-  let body;
-  if(pmTab==="pending") body = planTable(pending);
-  else if(pmTab==="upcoming") body = planTable(upcoming);
-  else if(pmTab==="all") body = planTable(all);
+  let body, currentList = [];
+  if(pmTab==="pending"){ body = planTable(pending); currentList = pending; }
+  else if(pmTab==="upcoming"){ body = planTable(upcoming); currentList = upcoming; }
+  else if(pmTab==="all"){ body = planTable(all); currentList = all; }
   else body = completed.length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Work Order</th><th>Completed</th></tr></thead><tbody>
       ${completed.map(w=>`<tr class="rowlink" onclick="navigate('wo-detail','${w.id}')"><td>${esc(w.assets?.asset_code||"")} ${esc(w.assets?.name||"")}</td><td>${esc(w.pm_plans?.name||"—")}</td><td>${esc(w.wo_number)}</td><td>${fmtDt(w.closed_at)}</td></tr>`).join("")}
     </tbody></table>` : `<div class="empty">No completed PM work orders yet.</div>`;
+
+  window.__pmCurrentIds = currentList.map(p=>p.id);
 
   document.getElementById("content").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>PM Plans (${all.length})</h3>
         <div style="display:flex;gap:8px">
           ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()" title="Runs automatically every night at 1 AM — use this only to force a run right now">Generate Now (${pending.length} due)</button>`:''}
+          ${isManager() && pmTab!=="completed" && currentList.length ? `<button class="btn danger" onclick="deleteAllPmPlans()">Delete All (${currentList.length})</button>`:''}
           ${isManager()?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
         </div>
       </div>
@@ -1306,6 +1310,22 @@ async function renderPmPlans(){
         ${body}
       </div>
     </div>`;
+}
+
+async function deletePmPlan(id, name){
+  if(!confirm(`Delete PM plan "${name}"? This cannot be undone. Past work orders generated from it are kept, just unlinked.`)) return;
+  const { error } = await sb.from("pm_plans").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
+  navigate("pm-plans");
+}
+
+async function deleteAllPmPlans(){
+  const ids = window.__pmCurrentIds || [];
+  if(!ids.length) return;
+  if(!confirm(`Delete all ${ids.length} PM plan(s) in this list? This cannot be undone. Past work orders generated from them are kept, just unlinked.`)) return;
+  const { error } = await sb.from("pm_plans").delete().in("id", ids);
+  if(error){ alert(error.message); return; }
+  navigate("pm-plans");
 }
 
 async function generateDueWorkOrders(){
