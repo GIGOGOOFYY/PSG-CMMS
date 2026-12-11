@@ -1482,12 +1482,23 @@ async function applyRopToReorderLevel(partId, ropValue){
   renderReorderPlanning();
 }
 
+let editingPartId = null;
+let invVendorsCache = [];
+let invAssetsCache = [];
+
 async function renderSpareParts(){
-  const { data, error } = await sb.from("spare_parts").select("*, vendors(name), assets(asset_code,name)").order("name");
+  const [{ data, error }, { data: vendors }, { data: assets }] = await Promise.all([
+    sb.from("spare_parts").select("*, vendors(name), assets(asset_code,name)").order("name"),
+    sb.from("vendors").select("id,name").order("name"),
+    sb.from("assets").select("id,asset_code,name").order("asset_code"),
+  ]);
   if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__invParts = data||[];
+  invVendorsCache = vendors||[];
+  invAssetsCache = assets||[];
+  editingPartId = null;
   const canWrite = canManageInventory();
   const canDelete = isAdmin();
-  window.__invParts = data||[];
   document.getElementById("invBody").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Spare Parts (${(data||[]).length})</h3>
@@ -1501,12 +1512,35 @@ async function renderSpareParts(){
       </div>
       <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, category, unit, stock_quantity, reorder_level, unit_cost, vendor, machine. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes. A column left out of the CSV is never touched on an update — only columns you actually include can change a part. "machine" is matched by asset code — a code that doesn't exist yet is left blank rather than creating a new asset.</div>
       <div class="pb" id="partFormBox"></div>
-      <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Machine</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
-          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.assets?`${esc(p.assets.asset_code)} — ${esc(p.assets.name)}`:"—"}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td style="white-space:nowrap">${canWrite?`<button class="btn sec sm" onclick="editSparePart('${p.id}')">Edit</button>`:''} ${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
-      </div>
+      <div class="pb" id="sparePartsTableBox"></div>
     </div>`;
+  renderSparePartsTable();
+}
+
+function renderSparePartsTable(){
+  const box = document.getElementById("sparePartsTableBox");
+  if(!box) return;
+  const data = window.__invParts||[];
+  const canWrite = canManageInventory();
+  const canDelete = isAdmin();
+  if(!data.length){ box.innerHTML = `<div class="empty">No spare parts yet.</div>`; return; }
+  box.innerHTML = `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Machine</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
+      ${data.map(p=>{
+        const row = `<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.assets?`${esc(p.assets.asset_code)} — ${esc(p.assets.name)}`:"—"}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td style="white-space:nowrap">${canWrite?`<button class="btn sec sm" onclick="editSparePart('${p.id}')">Edit</button>`:''} ${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`;
+        if(p.id !== editingPartId) return row;
+        return row + `<tr><td colspan="9" style="background:#f3f6f9;padding:14px 18px">
+          <form onsubmit="submitPartForm(event, '${p.id}')">
+            <h4 style="margin:0 0 10px">Edit Part — ${esc(p.part_code)}</h4>
+            ${partFormFields(p)}
+            <div class="ferr" id="sp_err"></div>
+            <div style="display:flex;gap:8px;margin-top:8px">
+              <button class="btn" type="submit">Save Part</button>
+              <button class="btn sec" type="button" onclick="cancelPartEdit()">Cancel</button>
+            </div>
+          </form>
+        </td></tr>`;
+      }).join("")}
+    </tbody></table>`;
 }
 
 function csvEscape(v){
@@ -1643,22 +1677,12 @@ async function deleteAllSpareParts(){
   renderInventory();
 }
 
-function showAddPartForm(){ showPartForm(null); }
-
-function editSparePart(id){
-  const p = (window.__invParts||[]).find(x=>x.id===id);
-  if(p) showPartForm(p);
-}
-
-async function showPartForm(part){
+// Shared field markup for both the "+ Add Part" form (top of page) and the inline
+// "Edit" form that opens directly under the row being edited. `part` is null when adding.
+function partFormFields(part){
   const editing = !!part;
-  const [{ data: vendors }, { data: assets }] = await Promise.all([
-    sb.from("vendors").select("id,name").order("name"),
-    sb.from("assets").select("id,asset_code,name").order("asset_code"),
-  ]);
-  document.getElementById("partFormBox").innerHTML = `
-    <form class="card" style="padding:14px 18px" onsubmit="submitPartForm(event, ${editing?`'${part.id}'`:'null'})">
-      ${editing?`<h4 style="margin:0 0 10px">Edit Part — ${esc(part.part_code)}</h4>`:''}
+  const vendors = invVendorsCache, assets = invAssetsCache;
+  return `
       <div class="frow3">
         <div class="frow"><label>Part Code *</label><input id="sp_code" required value="${editing?esc(part.part_code):''}"></div>
         <div class="frow"><label>Name *</label><input id="sp_name" required value="${editing?esc(part.name):''}"></div>
@@ -1673,13 +1697,34 @@ async function showPartForm(part){
         <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="${editing?(part.unit_cost||0):0}"></div>
         <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}" ${editing&&part.preferred_vendor_id===v.id?'selected':''}>${esc(v.name)}</option>`).join("")}</select></div>
         <div class="frow"><label>Machine</label><select id="sp_asset"><option value="">— Not tied to a specific machine —</option>${(assets||[]).map(a=>`<option value="${a.id}" ${editing&&part.asset_id===a.id?'selected':''}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}</select></div>
-      </div>
+      </div>`;
+}
+
+function showAddPartForm(){
+  editingPartId = null;
+  renderSparePartsTable();
+  document.getElementById("partFormBox").innerHTML = `
+    <form class="card" style="padding:14px 18px" onsubmit="submitPartForm(event, null)">
+      ${partFormFields(null)}
       <div class="ferr" id="sp_err"></div>
       <div style="display:flex;gap:8px">
         <button class="btn" type="submit">Save Part</button>
-        ${editing?`<button class="btn sec" type="button" onclick="document.getElementById('partFormBox').innerHTML=''">Cancel</button>`:''}
+        <button class="btn sec" type="button" onclick="document.getElementById('partFormBox').innerHTML=''">Cancel</button>
       </div>
     </form>`;
+}
+
+// Edit opens inline, directly under the clicked row, instead of scrolling up to a form
+// at the top of the page.
+function editSparePart(id){
+  document.getElementById("partFormBox").innerHTML = "";
+  editingPartId = id;
+  renderSparePartsTable();
+}
+
+function cancelPartEdit(){
+  editingPartId = null;
+  renderSparePartsTable();
 }
 
 async function submitPartForm(e, partId){
@@ -1700,6 +1745,8 @@ async function submitPartForm(e, partId){
     ? await sb.from("spare_parts").update(payload).eq("id", partId)
     : await sb.from("spare_parts").insert(payload);
   if(error){ errEl.textContent = error.message; return; }
+  // Saving closes whichever form was open (top Add form or the inline Edit row).
+  editingPartId = null;
   document.getElementById("partFormBox").innerHTML = "";
   renderInventory();
 }
