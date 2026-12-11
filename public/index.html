@@ -199,6 +199,19 @@ let route = "dashboard";
 let assetsCache = [];
 let dashCharts = {};
 let currentWoId = null, currentAssetId = null, currentPmId = null;
+const WO_STEPS = [
+  ["failure_at","Failure started"],
+  ["detected_at","Detected"],
+  ["acknowledged_at","Acknowledged"],
+  ["arrived_at","Technician arrived"],
+  ["repair_started_at","Repair started"],
+  ["repair_completed_at","Repair completed"],
+  ["verified_at","Verified"],
+  ["production_restart_at","Production restarted"],
+  ["closed_at","Closed"],
+];
+let currentWoCache = null;
+let editingWoTimeField = null;
 let invTab = "parts";
 let pmTab = "pending";
 
@@ -1026,6 +1039,8 @@ async function renderWoDetail(){
     sb.from("technicians").select("id,full_name,hourly_rate").eq("is_active", true).order("full_name"),
   ]);
   if(error || !wo){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Work order not found.")}</div>`; return; }
+  currentWoCache = wo;
+  editingWoTimeField = null;
   const assignableStaff = (techs||[]).filter(t=>t.role!=="super_admin");
   const assigneeOptions =
     `<optgroup label="Staff">${assignableStaff.map(t=>`<option value="p:${t.id}" ${wo.assigned_to===t.id?"selected":""}>${esc(t.full_name)}</option>`).join("")}</optgroup>` +
@@ -1036,18 +1051,6 @@ async function renderWoDetail(){
   const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
   const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
   const laborTotalCost = (laborRows||[]).reduce((s,l)=>s+Number(l.cost||0),0);
-
-  const steps = [
-    ["failure_at","Failure started"],
-    ["detected_at","Detected"],
-    ["acknowledged_at","Acknowledged"],
-    ["arrived_at","Technician arrived"],
-    ["repair_started_at","Repair started"],
-    ["repair_completed_at","Repair completed"],
-    ["verified_at","Verified"],
-    ["production_restart_at","Production restarted"],
-    ["closed_at","Closed"],
-  ];
 
   document.getElementById("content").innerHTML = `
     <div class="panel wo-detail">
@@ -1065,9 +1068,8 @@ async function renderWoDetail(){
       </div>
 
       <h3 style="font-size:13px;margin:18px 0 6px">Timestamp chain (drives MTTR / MTTA / MTTD / MTBF)</h3>
-      <ul class="timeline">
-        ${steps.map(([k,label])=>`<li class="${wo[k]?'done':''}"><span class="tdot"></span><span class="tlabel">${label}</span><span class="tval">${fmtDt(wo[k])}</span></li>`).join("")}
-      </ul>
+      <div class="sub" style="margin:-4px 0 6px">The real moment usually isn't logged to the second — use <b>Edit</b> on a step to correct its time.</div>
+      <ul class="timeline" id="woTimeline"></ul>
 
       <div class="actionbar" id="woActions"></div>
 
@@ -1117,7 +1119,57 @@ async function renderWoDetail(){
       ${isAdmin()?`<button class="btn danger" type="button" onclick="deleteWorkOrder()" style="margin-left:8px;float:right">Delete Work Order</button>`:''}
     </div>`;
 
+  renderWoTimeline(wo);
   renderWoActions(wo);
+}
+
+function toLocalDtInput(iso){
+  if(!iso) return "";
+  const d = new Date(iso);
+  const pad = n => String(n).padStart(2,"0");
+  return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+function renderWoTimeline(wo){
+  const box = document.getElementById("woTimeline");
+  if(!box) return;
+  const canEdit = isManager();
+  box.innerHTML = WO_STEPS.map(([k,label])=>{
+    if(editingWoTimeField === k){
+      return `<li class="${wo[k]?'done':''}">
+        <span class="tdot"></span><span class="tlabel">${label}</span>
+        <input type="datetime-local" id="wd_time_input" value="${toLocalDtInput(wo[k])}" style="padding:4px 6px;border:1.5px solid #c7cfd6;border-radius:6px;font:inherit">
+        <button class="btn sm" type="button" onclick="saveWoTime('${k}')">Save</button>
+        <button class="btn sec sm" type="button" onclick="cancelWoTimeEdit()">Cancel</button>
+      </li>`;
+    }
+    return `<li class="${wo[k]?'done':''}">
+      <span class="tdot"></span><span class="tlabel">${label}</span><span class="tval">${fmtDt(wo[k])}</span>
+      ${canEdit && wo[k] ? `<button class="btn sec sm" type="button" onclick="editWoTime('${k}')" style="margin-left:auto">Edit</button>` : ''}
+    </li>`;
+  }).join("");
+}
+
+function editWoTime(field){
+  editingWoTimeField = field;
+  renderWoTimeline(currentWoCache);
+}
+
+function cancelWoTimeEdit(){
+  editingWoTimeField = null;
+  renderWoTimeline(currentWoCache);
+}
+
+async function saveWoTime(field){
+  const input = document.getElementById("wd_time_input");
+  if(!input.value){ alert("Pick a date and time."); return; }
+  const iso = new Date(input.value).toISOString();
+  const { error } = await sb.from("work_orders").update({ [field]: iso }).eq("id", currentWoId);
+  if(error){ alert(error.message); return; }
+  currentWoCache[field] = iso;
+  editingWoTimeField = null;
+  renderWoTimeline(currentWoCache);
+  renderWoActions(currentWoCache);
 }
 
 function renderWoActions(wo){

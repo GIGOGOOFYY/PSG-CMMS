@@ -251,7 +251,10 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   timestamp chain as a visual timeline and one-click actions to advance it: Acknowledge →
   Arrived On-Site → Start Repair → Complete Repair → Verify → Production Restarted → Close,
   plus Hold/Resume and Cancel (managers only), technician assignment, and cost/root-cause
-  entry. Every transition is written to `work_order_status_log` for an audit trail.
+  entry. Every transition is written to `work_order_status_log` for an audit trail. Managers
+  can also click **Edit** on any already-logged step in the timeline to correct its exact time
+  (nobody logs the real moment to the second) — this updates the stored timestamp directly and
+  feeds straight into the MTTR/MTTA/MTTD/MTBF calculations.
 - **Admin · Users** — manager-only page to set a user's role, department, and active status,
   plus a "+ Add User" form that creates a new login directly from the app (see "Deploying the
   admin-create-user Edge Function" below) — creating users via Supabase Dashboard still works
