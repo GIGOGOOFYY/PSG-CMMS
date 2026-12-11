@@ -1484,16 +1484,148 @@ async function renderSpareParts(){
   const { data, error } = await sb.from("spare_parts").select("*, vendors(name)").order("name");
   if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   const canWrite = canManageInventory();
+  const canDelete = isAdmin();
+  window.__invParts = data||[];
   document.getElementById("invBody").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>Spare Parts (${(data||[]).length})</h3>${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}</div>
+      <div class="ph"><h3>Spare Parts (${(data||[]).length})</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap">
+          ${canWrite?`<button class="btn sec" onclick="exportSparePartsCsv()">Export CSV</button>`:''}
+          ${canWrite?`<button class="btn sec" onclick="document.getElementById('sp_import_file').click()">Import CSV</button>
+            <input type="file" id="sp_import_file" accept=".csv" style="display:none" onchange="importSparePartsFile(this)">`:''}
+          ${canDelete && (data||[]).length ? `<button class="btn danger" onclick="deleteAllSpareParts()">Delete All (${data.length})</button>`:''}
+          ${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}
+        </div>
+      </div>
+      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, unit, stock_quantity, reorder_level, unit_cost, vendor. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes.</div>
       <div class="pb" id="partFormBox"></div>
       <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th></tr></thead><tbody>
-          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td></tr>`).join("")}
+        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
+          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td>${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
       </div>
     </div>`;
+}
+
+function csvEscape(v){
+  v = String(v ?? "");
+  return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v;
+}
+function downloadTextFile(content, filename, type){
+  const blob = new Blob([content], {type});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
+  a.remove(); URL.revokeObjectURL(url);
+}
+function parseCsv(text){
+  const rows = []; let row = [], field = "", inQuotes = false;
+  for(let i=0;i<text.length;i++){
+    const c = text[i];
+    if(inQuotes){
+      if(c==='"'){ if(text[i+1]==='"'){ field+='"'; i++; } else inQuotes=false; }
+      else field += c;
+    } else {
+      if(c==='"') inQuotes = true;
+      else if(c===','){ row.push(field); field=""; }
+      else if(c==='\n'){ row.push(field); rows.push(row); row=[]; field=""; }
+      else if(c==='\r'){ /* skip */ }
+      else field += c;
+    }
+  }
+  if(field.length || row.length){ row.push(field); rows.push(row); }
+  return rows.filter(r=>!(r.length===1 && r[0].trim()===""));
+}
+
+function exportSparePartsCsv(){
+  const data = window.__invParts||[];
+  const header = ["part_code","name","unit","stock_quantity","reorder_level","unit_cost","vendor"];
+  const rows = data.map(p=>[p.part_code,p.name,p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||""]);
+  const csv = [header,...rows].map(r=>r.map(csvEscape).join(",")).join("\r\n");
+  downloadTextFile(csv, "spare_parts.csv", "text/csv;charset=utf-8");
+}
+
+async function importSparePartsFile(input){
+  const file = input.files[0];
+  if(!file) return;
+  const text = await file.text();
+  const rows = parseCsv(text);
+  if(!rows.length){ alert("Empty file."); input.value=""; return; }
+  const header = rows[0].map(h=>h.trim().toLowerCase());
+  const idx = name => header.indexOf(name);
+  const iCode = idx("part_code"), iName = idx("name");
+  if(iCode===-1 || iName===-1){ alert("CSV must have at least part_code and name columns."); input.value=""; return; }
+  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor");
+  const { data: existing } = await sb.from("spare_parts").select("id,part_code");
+  const byCode = {};
+  (existing||[]).forEach(p=>byCode[p.part_code.toLowerCase()] = p.id);
+  const { data: vendors } = await sb.from("vendors").select("id,name");
+  const vendorCache = (vendors||[]).slice();
+  async function resolveVendorByName(name){
+    name = (name||"").trim();
+    if(!name) return null;
+    const hit = vendorCache.find(v=>v.name.toLowerCase()===name.toLowerCase());
+    if(hit) return hit.id;
+    const { data, error } = await sb.from("vendors").insert({ name }).select("id").single();
+    if(error) return null;
+    vendorCache.push({id:data.id, name});
+    return data.id;
+  }
+  let created=0, updated=0, failed=0;
+  for(let r=1;r<rows.length;r++){
+    const row = rows[r];
+    if(!row.length) continue;
+    const code = (row[iCode]||"").trim();
+    const name = (row[iName]||"").trim();
+    if(!code || !name) continue;
+    const payload = {
+      part_code: code, name,
+      unit: iUnit>-1 ? (row[iUnit]||"pcs").trim() : "pcs",
+      stock_quantity: iStock>-1 ? Number(row[iStock])||0 : 0,
+      reorder_level: iReorder>-1 ? Number(row[iReorder])||0 : 0,
+      unit_cost: iCost>-1 ? Number(row[iCost])||0 : 0,
+      preferred_vendor_id: iVendor>-1 ? await resolveVendorByName(row[iVendor]) : null,
+    };
+    const existingId = byCode[code.toLowerCase()];
+    let err;
+    if(existingId){
+      const { error } = await sb.from("spare_parts").update(payload).eq("id", existingId);
+      err = error; if(!error) updated++;
+    } else {
+      const { data, error } = await sb.from("spare_parts").insert(payload).select("id").single();
+      err = error; if(!error){ created++; byCode[code.toLowerCase()] = data.id; }
+    }
+    if(err) failed++;
+  }
+  input.value = "";
+  alert(`Import done. Created ${created}, updated ${updated}${failed?`, ${failed} failed`:""}.`);
+  renderInventory();
+}
+
+async function deleteSparePart(id, code){
+  if(!isAdmin()) return;
+  if(!confirm(`Delete part "${code}"? This cannot be undone.`)) return;
+  const { error } = await sb.from("spare_parts").delete().eq("id", id);
+  if(error){
+    if(/foreign key|violates/i.test(error.message)) alert(`Can't delete "${code}" — it has usage history on a work order. Set its stock to 0 instead if you want to retire it.`);
+    else alert(error.message);
+    return;
+  }
+  renderInventory();
+}
+
+async function deleteAllSpareParts(){
+  if(!isAdmin()) return;
+  const parts = window.__invParts||[];
+  if(!parts.length) return;
+  if(!confirm(`Delete all ${parts.length} spare part(s)? Parts with usage history on a work order will be skipped. This cannot be undone.`)) return;
+  let deleted=0, skipped=0;
+  for(const p of parts){
+    const { error } = await sb.from("spare_parts").delete().eq("id", p.id);
+    if(error) skipped++; else deleted++;
+  }
+  alert(`Deleted ${deleted} part(s).${skipped?` ${skipped} skipped (in use on a work order).`:""}`);
+  renderInventory();
 }
 
 async function showAddPartForm(){
