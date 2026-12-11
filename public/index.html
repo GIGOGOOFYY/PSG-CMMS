@@ -81,6 +81,8 @@ nav#sidebar{flex:1;overflow-y:auto;padding:8px 0}
 .kpi .kl{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin-bottom:6px}
 .kpi .kv{font-size:22px;font-weight:700}
 .kpi .ku{font-size:11px;color:var(--muted)}
+.kpi .kdef{font-size:10px;color:var(--muted);opacity:.75;margin-top:4px;line-height:1.35}
+.kpi{cursor:default}
 .chart-row{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-bottom:22px}
 .chart-box{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);padding:16px}
 .chart-box h4{font-size:13px;margin-bottom:10px;color:var(--text)}
@@ -396,16 +398,16 @@ async function renderDashboard(){
 
   document.getElementById("content").innerHTML = `
     <div class="kpi-row">
-      <div class="kpi"><div class="kl">Open Work Orders</div><div class="kv">${breakdowns}</div></div>
-      <div class="kpi"><div class="kl">Assets Down</div><div class="kv">${downAssets}</div><div class="ku">of ${totalAssets} total</div></div>
-      <div class="kpi"><div class="kl">Avg MTTR</div><div class="kv">${avgMttr==null?"—":avgMttr.toFixed(1)+"h"}</div></div>
-      <div class="kpi"><div class="kl">Avg MTTA</div><div class="kv">${avgMttaMin==null?"—":(avgMttaMin*60).toFixed(0)+"m"}</div></div>
-      <div class="kpi"><div class="kl">Avg MTTD</div><div class="kv">${avgMttdMin==null?"—":(avgMttdMin*60).toFixed(0)+"m"}</div></div>
+      <div class="kpi" title="Work orders that are not yet closed or cancelled"><div class="kl">Open Work Orders</div><div class="kv">${breakdowns}</div></div>
+      <div class="kpi" title="Assets currently marked as down"><div class="kl">Assets Down</div><div class="kv">${downAssets}</div><div class="ku">of ${totalAssets} total</div></div>
+      <div class="kpi" title="Mean Time To Repair: average hours spent actively repairing an asset, from repair start to completion"><div class="kl">Avg MTTR</div><div class="kv">${avgMttr==null?"—":avgMttr.toFixed(1)+"h"}</div><div class="kdef">Mean Time To Repair</div></div>
+      <div class="kpi" title="Mean Time To Acknowledge: average time from a work order being reported to a technician acknowledging it"><div class="kl">Avg MTTA</div><div class="kv">${avgMttaMin==null?"—":(avgMttaMin*60).toFixed(0)+"m"}</div><div class="kdef">Mean Time To Acknowledge</div></div>
+      <div class="kpi" title="Mean Time To Detect: average time from a failure occurring to it being detected or reported"><div class="kl">Avg MTTD</div><div class="kv">${avgMttdMin==null?"—":(avgMttdMin*60).toFixed(0)+"m"}</div><div class="kdef">Mean Time To Detect</div></div>
     </div>
     <div class="kpi-row">
-      <div class="kpi"><div class="kl">Planned Maintenance %</div><div class="kv">${plannedPct==null?"—":plannedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders ÷ total (by count)</div></div>
-      <div class="kpi"><div class="kl">PM Completion Rate</div><div class="kv">${pmClosedPct==null?"—":pmClosedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders closed</div></div>
-      <div class="kpi"><div class="kl">Repeat Breakdown Rate</div><div class="kv">${repeatRate==null?"—":repeatRate.toFixed(0)+"%"}</div><div class="ku">assets with 2+ breakdowns</div></div>
+      <div class="kpi" title="Share of work orders that came from a scheduled PM plan rather than a reactive breakdown"><div class="kl">Planned Maintenance %</div><div class="kv">${plannedPct==null?"—":plannedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders ÷ total (by count)</div></div>
+      <div class="kpi" title="Share of scheduled PM work orders that have been closed"><div class="kl">PM Completion Rate</div><div class="kv">${pmClosedPct==null?"—":pmClosedPct.toFixed(0)+"%"}</div><div class="ku">PM work orders closed</div></div>
+      <div class="kpi" title="Share of breakdown-affected assets that have broken down more than once"><div class="kl">Repeat Breakdown Rate</div><div class="kv">${repeatRate==null?"—":repeatRate.toFixed(0)+"%"}</div><div class="ku">assets with 2+ breakdowns</div></div>
     </div>
     <div class="chart-row">
       <div class="chart-box"><h4>Work Orders by Status</h4><div class="cwrap"><canvas id="chWoStatus"></canvas></div></div>
