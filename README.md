@@ -155,6 +155,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   manually-edited field per work order anymore), and "Mark Production Restarted" now
   auto-fills `labor_hours`/`labor_cost` from the logged labor entries at that moment
   (still editable afterward if needed) — no SQL involved in that part.
+- `0019_spare_parts_asset_link.sql` — adds a nullable `spare_parts.asset_id` so a part can
+  optionally be tied to the specific machine it's normally used on (e.g. an air filter that
+  only fits one furnace). Paired with front-end changes: an Edit button on Spare Parts (not
+  just Add/Delete), a Machine column/picker in the table and the add/edit form, and a
+  `machine` column in the CSV import/export (matched by asset code — an unrecognized code
+  is left blank, never used to create a new asset).
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -269,14 +275,17 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   static site has no server to run one — click it whenever you open the app, or make it part
   of a daily routine.
 - **Inventory** — Spare Parts (stock levels, reorder level highlighted in red when breached,
-  category, unit cost, preferred vendor) and Vendors, both with add forms (storekeeper/manager
-  roles). From a work order's detail page, add a part used — this decrements stock, records a
-  `stock_transactions` entry, and rolls the cost into the work order's `parts_cost`.
+  category, unit cost, preferred vendor, optional machine/asset it's used on) and Vendors, each
+  with add/edit forms (storekeeper/manager roles). From a work order's detail page, add a part
+  used — this decrements stock, records a `stock_transactions` entry, and rolls the cost into
+  the work order's `parts_cost`.
   - CSV import/export columns: `part_code, name, category, unit, stock_quantity, reorder_level,
-    unit_cost, vendor`. Import upserts by `part_code` (case-insensitive); unmatched codes are
-    inserted as new parts. A column you leave out of the CSV is never touched on an update —
-    only columns actually present can change an existing part, so a partial CSV (e.g. just
-    `part_code, name, reorder_level`) can't accidentally zero out another part's stock or cost.
+    unit_cost, vendor, machine`. Import upserts by `part_code` (case-insensitive); unmatched
+    codes are inserted as new parts. `machine` is matched against an existing asset's code — an
+    unrecognized code is left blank rather than creating a new asset. A column you leave out of
+    the CSV is never touched on an update — only columns actually present can change an existing
+    part, so a partial CSV (e.g. just `part_code, name, reorder_level`) can't accidentally zero
+    out another part's stock or cost.
 - **Locations** — functional-location hierarchy (SAP-PM style, independent of the physical
   asset so swapping equipment in/out of a location keeps its history), with parent/child nesting.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by

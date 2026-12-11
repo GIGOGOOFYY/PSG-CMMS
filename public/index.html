@@ -1483,7 +1483,7 @@ async function applyRopToReorderLevel(partId, ropValue){
 }
 
 async function renderSpareParts(){
-  const { data, error } = await sb.from("spare_parts").select("*, vendors(name)").order("name");
+  const { data, error } = await sb.from("spare_parts").select("*, vendors(name), assets(asset_code,name)").order("name");
   if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   const canWrite = canManageInventory();
   const canDelete = isAdmin();
@@ -1499,11 +1499,11 @@ async function renderSpareParts(){
           ${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}
         </div>
       </div>
-      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, category, unit, stock_quantity, reorder_level, unit_cost, vendor. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes. A column left out of the CSV is never touched on an update — only columns you actually include can change a part.</div>
+      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, category, unit, stock_quantity, reorder_level, unit_cost, vendor, machine. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes. A column left out of the CSV is never touched on an update — only columns you actually include can change a part. "machine" is matched by asset code — a code that doesn't exist yet is left blank rather than creating a new asset.</div>
       <div class="pb" id="partFormBox"></div>
       <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
-          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td>${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
+        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Machine</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
+          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.assets?`${esc(p.assets.asset_code)} — ${esc(p.assets.name)}`:"—"}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td style="white-space:nowrap">${canWrite?`<button class="btn sec sm" onclick="editSparePart('${p.id}')">Edit</button>`:''} ${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
       </div>
     </div>`;
@@ -1541,8 +1541,8 @@ function parseCsv(text){
 
 function exportSparePartsCsv(){
   const data = window.__invParts||[];
-  const header = ["part_code","name","category","unit","stock_quantity","reorder_level","unit_cost","vendor"];
-  const rows = data.map(p=>[p.part_code,p.name,p.category||"",p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||""]);
+  const header = ["part_code","name","category","unit","stock_quantity","reorder_level","unit_cost","vendor","machine"];
+  const rows = data.map(p=>[p.part_code,p.name,p.category||"",p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||"",p.assets?.asset_code||""]);
   const csv = [header,...rows].map(r=>r.map(csvEscape).join(",")).join("\r\n");
   downloadTextFile(csv, "spare_parts.csv", "text/csv;charset=utf-8");
 }
@@ -1557,7 +1557,7 @@ async function importSparePartsFile(input){
   const idx = name => header.indexOf(name);
   const iCode = idx("part_code"), iName = idx("name");
   if(iCode===-1 || iName===-1){ alert("CSV must have at least part_code and name columns."); input.value=""; return; }
-  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor"), iCategory = idx("category");
+  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor"), iCategory = idx("category"), iMachine = idx("machine");
   const { data: existing } = await sb.from("spare_parts").select("id,part_code");
   const byCode = {};
   (existing||[]).forEach(p=>byCode[p.part_code.toLowerCase()] = p.id);
@@ -1573,6 +1573,9 @@ async function importSparePartsFile(input){
     vendorCache.push({id:data.id, name});
     return data.id;
   }
+  const { data: assetsForImport } = iMachine>-1 ? await sb.from("assets").select("id,asset_code") : { data: [] };
+  const assetByCode = {};
+  (assetsForImport||[]).forEach(a=>assetByCode[a.asset_code.toLowerCase()] = a.id);
   let created=0, updated=0, failed=0;
   for(let r=1;r<rows.length;r++){
     const row = rows[r];
@@ -1595,6 +1598,10 @@ async function importSparePartsFile(input){
     else if(!existingId) payload.unit_cost = 0;
     if(iCategory>-1) payload.category = (row[iCategory]||"").trim();
     if(iVendor>-1) payload.preferred_vendor_id = await resolveVendorByName(row[iVendor]);
+    if(iMachine>-1){
+      const mCode = (row[iMachine]||"").trim();
+      payload.asset_id = mCode ? (assetByCode[mCode.toLowerCase()] || null) : null;
+    }
     let err;
     if(existingId){
       const { error } = await sb.from("spare_parts").update(payload).eq("id", existingId);
@@ -1636,30 +1643,46 @@ async function deleteAllSpareParts(){
   renderInventory();
 }
 
-async function showAddPartForm(){
-  const { data: vendors } = await sb.from("vendors").select("id,name").order("name");
+function showAddPartForm(){ showPartForm(null); }
+
+function editSparePart(id){
+  const p = (window.__invParts||[]).find(x=>x.id===id);
+  if(p) showPartForm(p);
+}
+
+async function showPartForm(part){
+  const editing = !!part;
+  const [{ data: vendors }, { data: assets }] = await Promise.all([
+    sb.from("vendors").select("id,name").order("name"),
+    sb.from("assets").select("id,asset_code,name").order("asset_code"),
+  ]);
   document.getElementById("partFormBox").innerHTML = `
-    <form class="card" style="padding:14px 18px" onsubmit="submitAddPart(event)">
+    <form class="card" style="padding:14px 18px" onsubmit="submitPartForm(event, ${editing?`'${part.id}'`:'null'})">
+      ${editing?`<h4 style="margin:0 0 10px">Edit Part — ${esc(part.part_code)}</h4>`:''}
       <div class="frow3">
-        <div class="frow"><label>Part Code *</label><input id="sp_code" required></div>
-        <div class="frow"><label>Name *</label><input id="sp_name" required></div>
-        <div class="frow"><label>Category</label><input id="sp_category"></div>
+        <div class="frow"><label>Part Code *</label><input id="sp_code" required value="${editing?esc(part.part_code):''}"></div>
+        <div class="frow"><label>Name *</label><input id="sp_name" required value="${editing?esc(part.name):''}"></div>
+        <div class="frow"><label>Category</label><input id="sp_category" value="${editing?esc(part.category||''):''}"></div>
       </div>
       <div class="frow3">
-        <div class="frow"><label>Unit</label><input id="sp_unit" value="pcs"></div>
-        <div class="frow"><label>Opening Stock</label><input id="sp_stock" type="number" step="0.01" value="0"></div>
-        <div class="frow"><label>Reorder Level</label><input id="sp_reorder" type="number" step="0.01" value="0"></div>
+        <div class="frow"><label>Unit</label><input id="sp_unit" value="${editing?esc(part.unit||'pcs'):'pcs'}"></div>
+        <div class="frow"><label>${editing?'Stock':'Opening Stock'}</label><input id="sp_stock" type="number" step="0.01" value="${editing?part.stock_quantity:0}"></div>
+        <div class="frow"><label>Reorder Level</label><input id="sp_reorder" type="number" step="0.01" value="${editing?(part.reorder_level||0):0}"></div>
       </div>
       <div class="frow3">
-        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="0"></div>
-        <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></div>
+        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="${editing?(part.unit_cost||0):0}"></div>
+        <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}" ${editing&&part.preferred_vendor_id===v.id?'selected':''}>${esc(v.name)}</option>`).join("")}</select></div>
+        <div class="frow"><label>Machine</label><select id="sp_asset"><option value="">— Not tied to a specific machine —</option>${(assets||[]).map(a=>`<option value="${a.id}" ${editing&&part.asset_id===a.id?'selected':''}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}</select></div>
       </div>
       <div class="ferr" id="sp_err"></div>
-      <button class="btn" type="submit">Save Part</button>
+      <div style="display:flex;gap:8px">
+        <button class="btn" type="submit">Save Part</button>
+        ${editing?`<button class="btn sec" type="button" onclick="document.getElementById('partFormBox').innerHTML=''">Cancel</button>`:''}
+      </div>
     </form>`;
 }
 
-async function submitAddPart(e){
+async function submitPartForm(e, partId){
   e.preventDefault();
   const errEl = document.getElementById("sp_err");
   const payload = {
@@ -1671,9 +1694,13 @@ async function submitAddPart(e){
     reorder_level: Number(document.getElementById("sp_reorder").value)||0,
     unit_cost: Number(document.getElementById("sp_cost").value)||0,
     preferred_vendor_id: document.getElementById("sp_vendor").value||null,
+    asset_id: document.getElementById("sp_asset").value||null,
   };
-  const { error } = await sb.from("spare_parts").insert(payload);
+  const { error } = partId
+    ? await sb.from("spare_parts").update(payload).eq("id", partId)
+    : await sb.from("spare_parts").insert(payload);
   if(error){ errEl.textContent = error.message; return; }
+  document.getElementById("partFormBox").innerHTML = "";
   renderInventory();
 }
 
