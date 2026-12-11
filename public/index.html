@@ -1499,11 +1499,11 @@ async function renderSpareParts(){
           ${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}
         </div>
       </div>
-      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, unit, stock_quantity, reorder_level, unit_cost, vendor. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes.</div>
+      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, category, unit, stock_quantity, reorder_level, unit_cost, vendor. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes. A column left out of the CSV is never touched on an update — only columns you actually include can change a part.</div>
       <div class="pb" id="partFormBox"></div>
       <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
-          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td>${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
+        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
+          ${data.map(p=>`<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td>${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
       </div>
     </div>`;
@@ -1541,8 +1541,8 @@ function parseCsv(text){
 
 function exportSparePartsCsv(){
   const data = window.__invParts||[];
-  const header = ["part_code","name","unit","stock_quantity","reorder_level","unit_cost","vendor"];
-  const rows = data.map(p=>[p.part_code,p.name,p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||""]);
+  const header = ["part_code","name","category","unit","stock_quantity","reorder_level","unit_cost","vendor"];
+  const rows = data.map(p=>[p.part_code,p.name,p.category||"",p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||""]);
   const csv = [header,...rows].map(r=>r.map(csvEscape).join(",")).join("\r\n");
   downloadTextFile(csv, "spare_parts.csv", "text/csv;charset=utf-8");
 }
@@ -1557,7 +1557,7 @@ async function importSparePartsFile(input){
   const idx = name => header.indexOf(name);
   const iCode = idx("part_code"), iName = idx("name");
   if(iCode===-1 || iName===-1){ alert("CSV must have at least part_code and name columns."); input.value=""; return; }
-  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor");
+  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor"), iCategory = idx("category");
   const { data: existing } = await sb.from("spare_parts").select("id,part_code");
   const byCode = {};
   (existing||[]).forEach(p=>byCode[p.part_code.toLowerCase()] = p.id);
@@ -1580,15 +1580,21 @@ async function importSparePartsFile(input){
     const code = (row[iCode]||"").trim();
     const name = (row[iName]||"").trim();
     if(!code || !name) continue;
-    const payload = {
-      part_code: code, name,
-      unit: iUnit>-1 ? (row[iUnit]||"pcs").trim() : "pcs",
-      stock_quantity: iStock>-1 ? Number(row[iStock])||0 : 0,
-      reorder_level: iReorder>-1 ? Number(row[iReorder])||0 : 0,
-      unit_cost: iCost>-1 ? Number(row[iCost])||0 : 0,
-      preferred_vendor_id: iVendor>-1 ? await resolveVendorByName(row[iVendor]) : null,
-    };
     const existingId = byCode[code.toLowerCase()];
+    // A column left out of the CSV must never clobber a part's existing data on update —
+    // only set a field here if its column is actually present. New parts (insert) still
+    // get safe defaults for anything the CSV omitted.
+    const payload = { part_code: code, name };
+    if(iUnit>-1) payload.unit = (row[iUnit]||"").trim() || "pcs";
+    else if(!existingId) payload.unit = "pcs";
+    if(iStock>-1) payload.stock_quantity = Number(row[iStock])||0;
+    else if(!existingId) payload.stock_quantity = 0;
+    if(iReorder>-1) payload.reorder_level = Number(row[iReorder])||0;
+    else if(!existingId) payload.reorder_level = 0;
+    if(iCost>-1) payload.unit_cost = Number(row[iCost])||0;
+    else if(!existingId) payload.unit_cost = 0;
+    if(iCategory>-1) payload.category = (row[iCategory]||"").trim();
+    if(iVendor>-1) payload.preferred_vendor_id = await resolveVendorByName(row[iVendor]);
     let err;
     if(existingId){
       const { error } = await sb.from("spare_parts").update(payload).eq("id", existingId);
@@ -1637,14 +1643,17 @@ async function showAddPartForm(){
       <div class="frow3">
         <div class="frow"><label>Part Code *</label><input id="sp_code" required></div>
         <div class="frow"><label>Name *</label><input id="sp_name" required></div>
-        <div class="frow"><label>Unit</label><input id="sp_unit" value="pcs"></div>
+        <div class="frow"><label>Category</label><input id="sp_category"></div>
       </div>
       <div class="frow3">
+        <div class="frow"><label>Unit</label><input id="sp_unit" value="pcs"></div>
         <div class="frow"><label>Opening Stock</label><input id="sp_stock" type="number" step="0.01" value="0"></div>
         <div class="frow"><label>Reorder Level</label><input id="sp_reorder" type="number" step="0.01" value="0"></div>
-        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="0"></div>
       </div>
-      <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></div>
+      <div class="frow3">
+        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="0"></div>
+        <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}">${esc(v.name)}</option>`).join("")}</select></div>
+      </div>
       <div class="ferr" id="sp_err"></div>
       <button class="btn" type="submit">Save Part</button>
     </form>`;
@@ -1656,6 +1665,7 @@ async function submitAddPart(e){
   const payload = {
     part_code: document.getElementById("sp_code").value.trim(),
     name: document.getElementById("sp_name").value.trim(),
+    category: document.getElementById("sp_category").value.trim()||null,
     unit: document.getElementById("sp_unit").value.trim()||"pcs",
     stock_quantity: Number(document.getElementById("sp_stock").value)||0,
     reorder_level: Number(document.getElementById("sp_reorder").value)||0,

@@ -269,9 +269,14 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   static site has no server to run one — click it whenever you open the app, or make it part
   of a daily routine.
 - **Inventory** — Spare Parts (stock levels, reorder level highlighted in red when breached,
-  unit cost, preferred vendor) and Vendors, both with add forms (storekeeper/manager roles).
-  From a work order's detail page, add a part used — this decrements stock, records a
+  category, unit cost, preferred vendor) and Vendors, both with add forms (storekeeper/manager
+  roles). From a work order's detail page, add a part used — this decrements stock, records a
   `stock_transactions` entry, and rolls the cost into the work order's `parts_cost`.
+  - CSV import/export columns: `part_code, name, category, unit, stock_quantity, reorder_level,
+    unit_cost, vendor`. Import upserts by `part_code` (case-insensitive); unmatched codes are
+    inserted as new parts. A column you leave out of the CSV is never touched on an update —
+    only columns actually present can change an existing part, so a partial CSV (e.g. just
+    `part_code, name, reorder_level`) can't accidentally zero out another part's stock or cost.
 - **Locations** — functional-location hierarchy (SAP-PM style, independent of the physical
   asset so swapping equipment in/out of a location keeps its history), with parent/child nesting.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
