@@ -1748,7 +1748,10 @@ async function submitPartForm(e, partId){
   // Saving closes whichever form was open (top Add form or the inline Edit row).
   editingPartId = null;
   document.getElementById("partFormBox").innerHTML = "";
-  renderInventory();
+  // Refresh the Spare Parts panel in place (not renderInventory(), which briefly
+  // shows a short "Loading…" placeholder for the whole tab — that shrinks the
+  // page and makes the browser clamp scroll back to the top before it regrows).
+  renderSpareParts();
 }
 
 async function renderVendors(){
