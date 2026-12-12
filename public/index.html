@@ -391,12 +391,25 @@ function navigate(r, param){
 /* ── Dashboard ──────────────────────────────────────────────────── */
 async function renderDashboard(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs }] = await Promise.all([
+  const [
+    { data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs },
+    { data: utilAirRows }, { data: utilWaterRows }, { data: utilPowerRows }, { data: keMonthly }, { data: solarMonthly },
+  ] = await Promise.all([
     sb.from("work_orders").select("id,status").not("status","in","(closed,cancelled)"),
     sb.from("v_work_order_kpis").select("*"),
     sb.from("assets").select("id,status,criticality"),
     sb.from("work_orders").select("id,asset_id,status,work_type,origin,closed_at,completed:repair_completed_at"),
+    sb.from("utility_air_log").select("*").order("log_date",{ascending:false}).limit(400),
+    sb.from("utility_water_log").select("*").order("log_date",{ascending:false}).limit(400),
+    sb.from("utility_power_log").select("*").order("log_date",{ascending:false}).limit(400),
+    sb.from("v_utility_ke_monthly").select("*").order("month"),
+    sb.from("v_utility_solar_monthly").select("*").order("month"),
   ]);
+  window.__utilAirRows = utilAirRows||[];
+  window.__utilWaterRows = utilWaterRows||[];
+  window.__utilPowerRows = utilPowerRows||[];
+  window.__utilKeMonthly = keMonthly||[];
+  window.__utilSolarMonthly = solarMonthly||[];
   const breakdowns = (openWOs||[]).length;
   const downAssets = (assets||[]).filter(a=>a.status==="down").length;
   const totalAssets = (assets||[]).length;
@@ -434,10 +447,28 @@ async function renderDashboard(){
     <div class="panel">
       <div class="ph"><h3>Recent Work Orders</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
       <div class="pb" id="recentWoBox"></div>
-    </div>`;
+    </div>
+
+    <div class="panel">
+      <div class="ph"><h3>Utility Logs</h3><button class="btn sec" onclick="navigate('utility-logs')">Open Utility Logs →</button></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>Element Temperatures (°C)</h4><div class="cwrap"><canvas id="chAirTemp"></canvas></div></div>
+      <div class="chart-box"><h4>Air Vessel Pressure (bar)</h4><div class="cwrap"><canvas id="chAirPressure"></canvas></div></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>TDS — Feed / Product / Reject (PPM)</h4><div class="cwrap"><canvas id="chWaterTds"></canvas></div></div>
+      <div class="chart-box"><h4>Total Water Production (liters)</h4><div class="cwrap"><canvas id="chWaterProd"></canvas></div></div>
+    </div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>KE Consumption — Day / Night (kWh per month)</h4><div class="cwrap"><canvas id="chKeMonthly"></canvas></div></div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>Solis Inverters Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolisMonthly"></canvas></div></div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>Solar Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolarMonthly"></canvas></div></div>`;
 
   drawBar("chWoStatus", countBy(wos, "status"));
   drawPie("chAssetStatus", countBy(assets||[], "status"));
+  drawUtilAirCharts();
+  drawUtilWaterCharts();
+  drawUtilPowerCharts();
 
   const { data: recent } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
   document.getElementById("recentWoBox").innerHTML = woTable(recent||[]);
