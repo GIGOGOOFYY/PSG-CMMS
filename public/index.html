@@ -213,12 +213,15 @@ const WO_STEPS = [
 let currentWoCache = null;
 let editingWoTimeField = null;
 let invTab = "parts";
+let utilTab = "air";
 let pmTab = "pending";
 
 /* ── Role-based access ─────────────────────────────────────────── */
 const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
 const ADMIN_ROLES = ["super_admin","management"];
 const STORE_ROLES = ["storekeeper"].concat(MANAGER_ROLES);
+const UTILITY_LOG_ROLES = ["utility_technician"].concat(MANAGER_ROLES);
+function canLogUtility(){ return profile && UTILITY_LOG_ROLES.includes(profile.role); }
 function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
 function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
 function canManageInventory(){ return profile && STORE_ROLES.includes(profile.role); }
@@ -336,6 +339,7 @@ function NAV(){
     {id:"inventory", label:"Inventory"},
     {id:"locations", label:"Locations"},
   ];
+  n.push({id:"utility-logs", label:"Utility Logs"});
   n.push({id:"reports", label:"Reports"});
   n.push({id:"statistics", label:"Statistics"});
   if(isAdmin()) n.push({id:"admin-users", label:"Admin · Users"});
@@ -375,6 +379,7 @@ function navigate(r, param){
   else if(r==="pm-plans-new") renderPmPlanForm(null);
   else if(r==="pm-plans-edit") renderPmPlanForm(currentPmId);
   else if(r==="inventory") renderInventory();
+  else if(r==="utility-logs") renderUtilityLogs();
   else if(r==="reports") renderReports();
   else if(r==="statistics") renderStatistics();
   else if(r==="locations") renderLocations();
@@ -2306,6 +2311,456 @@ async function updateUserField(userId, field, value){
     profile.role = value;
     document.getElementById("sb_role").textContent = value.replace(/_/g," ");
     renderSidebar();
+  }
+}
+
+/* ── Utility Logs ───────────────────────────────────────────────────
+   Moiz's three daily paper logbooks (Air Compressors/Vessels, Water
+   Filtration Plant, Electrical Power Energy Meter), moved into the app.
+   One row per day per sheet; KE Day/Night, Solis, and Solar monthly
+   charts are computed from the daily meter readings (v_utility_ke_monthly /
+   v_utility_solar_monthly), not re-entered. */
+function todayStr(){ return new Date().toISOString().slice(0,10); }
+function fmtDateShort(s){
+  if(!s) return "—";
+  try{ return new Date(s+"T00:00:00").toLocaleDateString(undefined,{day:"2-digit",month:"short"}); }
+  catch(e){ return s; }
+}
+function monthLabel(m){
+  if(!m) return "";
+  try{ return new Date(m+"T00:00:00").toLocaleDateString(undefined,{month:"short",year:"2-digit"}); }
+  catch(e){ return m; }
+}
+
+async function renderUtilityLogs(){
+  document.getElementById("content").innerHTML = `
+    <div class="tabbar">
+      <button class="tabbtn ${utilTab==='air'?'active':''}" onclick="utilTab='air';renderUtilityLogs()">Air Compressors</button>
+      <button class="tabbtn ${utilTab==='water'?'active':''}" onclick="utilTab='water';renderUtilityLogs()">Water Plant</button>
+      <button class="tabbtn ${utilTab==='power'?'active':''}" onclick="utilTab='power';renderUtilityLogs()">Power Meter</button>
+    </div>
+    <div id="utilBody" style="padding-top:14px"><div class="empty">Loading…</div></div>`;
+  if(utilTab==="air") await renderUtilAir();
+  else if(utilTab==="water") await renderUtilWater();
+  else await renderUtilPower();
+}
+
+/* -- Air Compressors & Air Vessels -- */
+let utilAirDate = null;
+async function renderUtilAir(){
+  if(!utilAirDate) utilAirDate = todayStr();
+  const { data: rows, error } = await sb.from("utility_air_log").select("*").order("log_date",{ascending:false}).limit(400);
+  if(error){ document.getElementById("utilBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__utilAirRows = rows||[];
+  const canWrite = canLogUtility();
+  document.getElementById("utilBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Air Compressors (GA-30, GA-75(A), GA-15) &amp; Air Vessels</h3></div>
+      <div class="pb" id="utilAirFormBox"></div>
+      <div class="pb" style="overflow-x:auto" id="utilAirTableBox"></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>Element Temperatures (°C)</h4><div class="cwrap"><canvas id="chAirTemp"></canvas></div></div>
+      <div class="chart-box"><h4>Air Vessel Pressure (bar)</h4><div class="cwrap"><canvas id="chAirPressure"></canvas></div></div>
+    </div>`;
+  renderUtilAirForm(canWrite);
+  renderUtilAirTable(canWrite);
+  drawUtilAirCharts();
+}
+
+function renderUtilAirForm(canWrite){
+  const box = document.getElementById("utilAirFormBox");
+  if(!canWrite){ box.innerHTML = `<div class="sub">Only Utility and manager roles can log readings.</div>`; return; }
+  const existing = (window.__utilAirRows||[]).find(r=>r.log_date===utilAirDate) || null;
+  const v = k => (existing && existing[k]!=null) ? existing[k] : "";
+  const c = k => (existing && existing[k]===true) ? "checked" : "";
+  const compressorFields = (prefix, label) => `
+    <h4 style="margin:14px 0 6px">Compressor ${label}</h4>
+    <div class="frow3">
+      <div class="frow"><label>Running hours</label><input type="number" step="0.01" id="ua_${prefix}_rh" value="${v(prefix+'_running_hours')}"></div>
+      <div class="frow"><label>Loading hours</label><input type="number" step="0.01" id="ua_${prefix}_lh" value="${v(prefix+'_loading_hours')}"></div>
+      <div class="frow"><label>Element temp (°C)</label><input type="number" step="0.1" id="ua_${prefix}_temp" value="${v(prefix+'_element_temp')}"></div>
+    </div>
+    <div class="frow3">
+      <div class="frow"><label><input type="checkbox" id="ua_${prefix}_filter" ${c(prefix+'_filter_clean')}> Air filter cleaned</label></div>
+      <div class="frow"><label><input type="checkbox" id="ua_${prefix}_moist" ${c(prefix+'_moisture_drain')}> Moisture drained</label></div>
+      <div class="frow"><label><input type="checkbox" id="ua_${prefix}_oil" ${c(prefix+'_oil_level')}> Oil level OK</label></div>
+    </div>`;
+  box.innerHTML = `
+    <form class="card" style="max-width:100%" onsubmit="saveUtilAir(event)">
+      <div class="frow3"><div class="frow"><label>Date</label><input type="date" id="ua_date" value="${utilAirDate}" onchange="utilAirDate=this.value;renderUtilAirForm(true)"></div></div>
+      ${compressorFields('ga30','GA-30')}
+      ${compressorFields('ga75','GA-75(A)')}
+      ${compressorFields('ga15','GA-15')}
+      <h4 style="margin:14px 0 6px">Air Vessels</h4>
+      <div class="frow3">
+        <div class="frow"><label><input type="checkbox" id="ua_v1" ${c('vessel1_moisture_drain')}> Vessel #1 moisture drain</label></div>
+        <div class="frow"><label><input type="checkbox" id="ua_v2" ${c('vessel2_moisture_drain')}> Vessel #2 moisture drain</label></div>
+        <div class="frow"></div>
+      </div>
+      <div class="frow2">
+        <div class="frow"><label>Pressure at day start (bar)</label><input type="number" step="0.1" id="ua_pstart" value="${v('pressure_day_start')}"></div>
+        <div class="frow"><label>Pressure at day end (bar)</label><input type="number" step="0.1" id="ua_pend" value="${v('pressure_day_end')}"></div>
+      </div>
+      <div class="ferr" id="ua_err"></div>
+      <button class="btn" type="submit">Save ${existing?'Changes':'Entry'}</button>
+    </form>`;
+}
+
+async function saveUtilAir(e){
+  e.preventDefault();
+  const errEl = document.getElementById("ua_err");
+  const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
+  const bool = id => document.getElementById(id).checked;
+  const payload = { log_date: document.getElementById("ua_date").value };
+  ["ga30","ga75","ga15"].forEach(p=>{
+    payload[p+"_running_hours"] = num(`ua_${p}_rh`);
+    payload[p+"_loading_hours"] = num(`ua_${p}_lh`);
+    payload[p+"_element_temp"] = num(`ua_${p}_temp`);
+    payload[p+"_filter_clean"] = bool(`ua_${p}_filter`);
+    payload[p+"_moisture_drain"] = bool(`ua_${p}_moist`);
+    payload[p+"_oil_level"] = bool(`ua_${p}_oil`);
+  });
+  payload.vessel1_moisture_drain = bool("ua_v1");
+  payload.vessel2_moisture_drain = bool("ua_v2");
+  payload.pressure_day_start = num("ua_pstart");
+  payload.pressure_day_end = num("ua_pend");
+  const { error } = await sb.from("utility_air_log").upsert(payload, { onConflict:"log_date" });
+  if(error){ errEl.textContent = error.message; return; }
+  renderUtilAir();
+}
+
+function renderUtilAirTable(canWrite){
+  const box = document.getElementById("utilAirTableBox");
+  const rows = window.__utilAirRows||[];
+  if(!rows.length){ box.innerHTML = `<div class="empty">No entries yet.</div>`; return; }
+  const chk = v => v==null ? "—" : (v?"✓":"✗");
+  const ok = (r,p) => r[p+"_running_hours"]==null ? "—" : (r[p+"_filter_clean"]&&r[p+"_moisture_drain"]&&r[p+"_oil_level"]?"✓":"✗");
+  box.innerHTML = `<table><thead><tr>
+      <th>Date</th>
+      <th>GA-30 Run</th><th>GA-30 Load</th><th>GA-30 Temp</th><th>GA-30 OK</th>
+      <th>GA-75 Run</th><th>GA-75 Load</th><th>GA-75 Temp</th><th>GA-75 OK</th>
+      <th>GA-15 Run</th><th>GA-15 Load</th><th>GA-15 Temp</th><th>GA-15 OK</th>
+      <th>Vessel #1/#2 Drain</th><th>Pressure Start</th><th>Pressure End</th>${canWrite?'<th></th>':''}
+    </tr></thead><tbody>
+      ${rows.map(r=>`<tr>
+        <td>${fmtDateShort(r.log_date)}</td>
+        <td>${r.ga30_running_hours??"—"}</td><td>${r.ga30_loading_hours??"—"}</td><td>${r.ga30_element_temp??"—"}</td><td>${ok(r,'ga30')}</td>
+        <td>${r.ga75_running_hours??"—"}</td><td>${r.ga75_loading_hours??"—"}</td><td>${r.ga75_element_temp??"—"}</td><td>${ok(r,'ga75')}</td>
+        <td>${r.ga15_running_hours??"—"}</td><td>${r.ga15_loading_hours??"—"}</td><td>${r.ga15_element_temp??"—"}</td><td>${ok(r,'ga15')}</td>
+        <td>${chk(r.vessel1_moisture_drain)} / ${chk(r.vessel2_moisture_drain)}</td>
+        <td>${r.pressure_day_start??"—"}</td><td>${r.pressure_day_end??"—"}</td>
+        ${canWrite?`<td><button class="btn sec sm" type="button" onclick="utilAirDate='${r.log_date}';renderUtilAirForm(true);window.scrollTo(0,0)">Edit</button></td>`:''}
+      </tr>`).join("")}
+    </tbody></table>`;
+}
+
+function drawUtilAirCharts(){
+  const rows = (window.__utilAirRows||[]).slice().reverse();
+  const labels = rows.map(r=>fmtDateShort(r.log_date));
+  const ctx1 = document.getElementById("chAirTemp");
+  if(dashCharts["chAirTemp"]) dashCharts["chAirTemp"].destroy();
+  if(ctx1){
+    dashCharts["chAirTemp"] = new Chart(ctx1, { type:"line", data:{ labels, datasets:[
+      { label:"GA-30", data: rows.map(r=>r.ga30_element_temp), borderColor:"#2fa8c9", tension:0.25, spanGaps:true },
+      { label:"GA-75(A)", data: rows.map(r=>r.ga75_element_temp), borderColor:"#1f9d5b", tension:0.25, spanGaps:true },
+      { label:"GA-15", data: rows.map(r=>r.ga15_element_temp), borderColor:"#d69b18", tension:0.25, spanGaps:true },
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom",labels:{boxWidth:11,font:{size:11}}}} } });
+  }
+  const ctx2 = document.getElementById("chAirPressure");
+  if(dashCharts["chAirPressure"]) dashCharts["chAirPressure"].destroy();
+  if(ctx2){
+    dashCharts["chAirPressure"] = new Chart(ctx2, { type:"line", data:{ labels, datasets:[
+      { label:"Pressure at day start", data: rows.map(r=>r.pressure_day_start), borderColor:"#2fa8c9", tension:0.25, spanGaps:true },
+      { label:"Pressure at day end", data: rows.map(r=>r.pressure_day_end), borderColor:"#e5484d", tension:0.25, spanGaps:true },
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom",labels:{boxWidth:11,font:{size:11}}}} } });
+  }
+}
+
+/* -- Water Filtration Plant -- */
+let utilWaterDate = null;
+async function renderUtilWater(){
+  if(!utilWaterDate) utilWaterDate = todayStr();
+  const { data: rows, error } = await sb.from("utility_water_log").select("*").order("log_date",{ascending:false}).limit(400);
+  if(error){ document.getElementById("utilBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__utilWaterRows = rows||[];
+  const canWrite = canLogUtility();
+  document.getElementById("utilBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Water Filtration Plant — Daily Data Log</h3></div>
+      <div class="pb" id="utilWaterFormBox"></div>
+      <div class="pb" style="overflow-x:auto" id="utilWaterTableBox"></div>
+    </div>
+    <div class="chart-row">
+      <div class="chart-box"><h4>TDS — Feed / Product / Reject (PPM)</h4><div class="cwrap"><canvas id="chWaterTds"></canvas></div></div>
+      <div class="chart-box"><h4>Total Water Production (liters)</h4><div class="cwrap"><canvas id="chWaterProd"></canvas></div></div>
+    </div>`;
+  renderUtilWaterForm(canWrite);
+  renderUtilWaterTable(canWrite);
+  drawUtilWaterCharts();
+}
+
+function renderUtilWaterForm(canWrite){
+  const box = document.getElementById("utilWaterFormBox");
+  if(!canWrite){ box.innerHTML = `<div class="sub">Only Utility and manager roles can log readings.</div>`; return; }
+  const existing = (window.__utilWaterRows||[]).find(r=>r.log_date===utilWaterDate) || null;
+  const v = k => (existing && existing[k]!=null) ? existing[k] : "";
+  box.innerHTML = `
+    <form class="card" style="max-width:100%" onsubmit="saveUtilWater(event)">
+      <div class="frow3"><div class="frow"><label>Date</label><input type="date" id="uw_date" value="${utilWaterDate}" onchange="utilWaterDate=this.value;renderUtilWaterForm(true)"></div></div>
+      <div class="frow3">
+        <div class="frow"><label>Product Water Pressure</label><input type="number" step="0.1" id="uw_pwp" value="${v('product_water_pressure')}"></div>
+        <div class="frow"><label>Reject Water Pressure</label><input type="number" step="0.1" id="uw_rwp" value="${v('reject_water_pressure')}"></div>
+        <div class="frow"><label>Running Hours</label><input type="number" step="0.1" id="uw_rh" value="${v('running_hours')}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Product Water Flowrate (LPM)</label><input type="number" step="0.1" id="uw_pwf" value="${v('product_flowrate')}"></div>
+        <div class="frow"><label>Reject Water Flowrate (LPM)</label><input type="number" step="0.1" id="uw_rwf" value="${v('reject_flowrate')}"></div>
+        <div class="frow"><label>pH</label><input type="number" step="0.01" id="uw_ph" value="${v('ph')}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Feed Water TDS (PPM)</label><input type="number" step="1" id="uw_ftds" value="${v('feed_tds')}"></div>
+        <div class="frow"><label>Product Water TDS</label><input type="number" step="1" id="uw_ptds" value="${v('product_tds')}"></div>
+        <div class="frow"><label>Reject Water TDS</label><input type="number" step="1" id="uw_rtds" value="${v('reject_tds')}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Tank #1 — start %</label><input type="number" step="1" id="uw_t1s" value="${v('tank1_start_pct')}"></div>
+        <div class="frow"><label>Tank #1 — end %</label><input type="number" step="1" id="uw_t1e" value="${v('tank1_end_pct')}"></div>
+        <div class="frow"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Tank #2 — start %</label><input type="number" step="1" id="uw_t2s" value="${v('tank2_start_pct')}"></div>
+        <div class="frow"><label>Tank #2 — end %</label><input type="number" step="1" id="uw_t2e" value="${v('tank2_end_pct')}"></div>
+        <div class="frow"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Product Tank — start (liters)</label><input type="number" step="1" id="uw_pts" value="${v('product_tank_start_liters')}"></div>
+        <div class="frow"><label>Product Tank — end (liters)</label><input type="number" step="1" id="uw_pte" value="${v('product_tank_end_liters')}"></div>
+        <div class="frow"><label>Total Water Production (liters)</label><input type="number" step="1" id="uw_prod" value="${v('total_production_liters')}"></div>
+      </div>
+      <div class="frow"><label>Notes (e.g. membrane washing / water change)</label><textarea id="uw_notes" rows="2">${esc(existing?.notes||"")}</textarea></div>
+      <div class="ferr" id="uw_err"></div>
+      <button class="btn" type="submit">Save ${existing?'Changes':'Entry'}</button>
+    </form>`;
+}
+
+async function saveUtilWater(e){
+  e.preventDefault();
+  const errEl = document.getElementById("uw_err");
+  const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
+  const payload = {
+    log_date: document.getElementById("uw_date").value,
+    product_water_pressure:num("uw_pwp"), reject_water_pressure:num("uw_rwp"), running_hours:num("uw_rh"),
+    product_flowrate:num("uw_pwf"), reject_flowrate:num("uw_rwf"), ph:num("uw_ph"),
+    feed_tds:num("uw_ftds"), product_tds:num("uw_ptds"), reject_tds:num("uw_rtds"),
+    tank1_start_pct:num("uw_t1s"), tank1_end_pct:num("uw_t1e"),
+    tank2_start_pct:num("uw_t2s"), tank2_end_pct:num("uw_t2e"),
+    product_tank_start_liters:num("uw_pts"), product_tank_end_liters:num("uw_pte"),
+    total_production_liters:num("uw_prod"),
+    notes: document.getElementById("uw_notes").value.trim()||null,
+  };
+  const { error } = await sb.from("utility_water_log").upsert(payload, { onConflict:"log_date" });
+  if(error){ errEl.textContent = error.message; return; }
+  renderUtilWater();
+}
+
+function renderUtilWaterTable(canWrite){
+  const box = document.getElementById("utilWaterTableBox");
+  const rows = window.__utilWaterRows||[];
+  if(!rows.length){ box.innerHTML = `<div class="empty">No entries yet.</div>`; return; }
+  box.innerHTML = `<table><thead><tr>
+      <th>Date</th><th>Prod. Pressure</th><th>Reject Pressure</th><th>Prod. Flow</th><th>Reject Flow</th>
+      <th>Feed TDS</th><th>Prod TDS</th><th>Reject TDS</th><th>pH</th><th>Run Hrs</th>
+      <th>Tank1 % (start→end)</th><th>Tank2 % (start→end)</th><th>Prod Tank L (start→end)</th><th>Total Prod (L)</th><th>Notes</th>${canWrite?'<th></th>':''}
+    </tr></thead><tbody>
+      ${rows.map(r=>`<tr>
+        <td>${fmtDateShort(r.log_date)}</td>
+        <td>${r.product_water_pressure??"—"}</td><td>${r.reject_water_pressure??"—"}</td>
+        <td>${r.product_flowrate??"—"}</td><td>${r.reject_flowrate??"—"}</td>
+        <td>${r.feed_tds??"—"}</td><td>${r.product_tds??"—"}</td><td>${r.reject_tds??"—"}</td>
+        <td>${r.ph??"—"}</td><td>${r.running_hours??"—"}</td>
+        <td>${r.tank1_start_pct??"—"}→${r.tank1_end_pct??"—"}</td>
+        <td>${r.tank2_start_pct??"—"}→${r.tank2_end_pct??"—"}</td>
+        <td>${r.product_tank_start_liters??"—"}→${r.product_tank_end_liters??"—"}</td>
+        <td>${r.total_production_liters??"—"}</td>
+        <td>${esc(r.notes||"—")}</td>
+        ${canWrite?`<td><button class="btn sec sm" type="button" onclick="utilWaterDate='${r.log_date}';renderUtilWaterForm(true);window.scrollTo(0,0)">Edit</button></td>`:''}
+      </tr>`).join("")}
+    </tbody></table>`;
+}
+
+function drawUtilWaterCharts(){
+  const rows = (window.__utilWaterRows||[]).slice().reverse();
+  const labels = rows.map(r=>fmtDateShort(r.log_date));
+  const ctx1 = document.getElementById("chWaterTds");
+  if(dashCharts["chWaterTds"]) dashCharts["chWaterTds"].destroy();
+  if(ctx1){
+    dashCharts["chWaterTds"] = new Chart(ctx1, { type:"line", data:{ labels, datasets:[
+      { label:"Feed TDS", data: rows.map(r=>r.feed_tds), borderColor:"#7a8aa3", tension:0.25, spanGaps:true },
+      { label:"Product TDS", data: rows.map(r=>r.product_tds), borderColor:"#2fa8c9", tension:0.25, spanGaps:true },
+      { label:"Reject TDS", data: rows.map(r=>r.reject_tds), borderColor:"#e5484d", tension:0.25, spanGaps:true },
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom",labels:{boxWidth:11,font:{size:11}}}} } });
+  }
+  const ctx2 = document.getElementById("chWaterProd");
+  if(dashCharts["chWaterProd"]) dashCharts["chWaterProd"].destroy();
+  if(ctx2){
+    dashCharts["chWaterProd"] = new Chart(ctx2, { type:"bar", data:{ labels, datasets:[
+      { label:"Total production (L)", data: rows.map(r=>r.total_production_liters), backgroundColor:"#1f9d5b" },
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{ beginAtZero:true } } } });
+  }
+}
+
+/* -- Daily Electrical Power Energy Meter -- */
+let utilPowerDate = null;
+async function renderUtilPower(){
+  if(!utilPowerDate) utilPowerDate = todayStr();
+  const [{ data: rows, error }, { data: ke }, { data: solar }] = await Promise.all([
+    sb.from("utility_power_log").select("*").order("log_date",{ascending:false}).limit(400),
+    sb.from("v_utility_ke_monthly").select("*").order("month"),
+    sb.from("v_utility_solar_monthly").select("*").order("month"),
+  ]);
+  if(error){ document.getElementById("utilBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__utilPowerRows = rows||[];
+  window.__utilKeMonthly = ke||[];
+  window.__utilSolarMonthly = solar||[];
+  const canWrite = canLogUtility();
+  document.getElementById("utilBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Daily Electrical Power Energy Meter</h3></div>
+      <div class="pb" id="utilPowerFormBox"></div>
+      <div class="pb" style="overflow-x:auto" id="utilPowerTableBox"></div>
+    </div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>KE Consumption — Day / Night (kWh per month)</h4><div class="cwrap"><canvas id="chKeMonthly"></canvas></div></div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>Solis Inverters Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolisMonthly"></canvas></div></div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>Solar Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolarMonthly"></canvas></div></div>`;
+  renderUtilPowerForm(canWrite);
+  renderUtilPowerTable(canWrite);
+  drawUtilPowerCharts();
+}
+
+function renderUtilPowerForm(canWrite){
+  const box = document.getElementById("utilPowerFormBox");
+  if(!canWrite){ box.innerHTML = `<div class="sub">Only Utility and manager roles can log readings.</div>`; return; }
+  const existing = (window.__utilPowerRows||[]).find(r=>r.log_date===utilPowerDate) || null;
+  const v = k => (existing && existing[k]!=null) ? existing[k] : "";
+  const meterRow = (label, k830, k1730) => `
+    <div class="frow3">
+      <div class="frow"><label>${label} — 8:30</label><input type="number" step="0.001" id="up_${k830}" value="${v(k830)}"></div>
+      <div class="frow"><label>${label} — 5:30</label><input type="number" step="0.001" id="up_${k1730}" value="${v(k1730)}"></div>
+      <div class="frow"></div>
+    </div>`;
+  box.innerHTML = `
+    <form class="card" style="max-width:100%" onsubmit="saveUtilPower(event)">
+      <div class="frow3"><div class="frow"><label>Date</label><input type="date" id="up_date" value="${utilPowerDate}" onchange="utilPowerDate=this.value;renderUtilPowerForm(true)"></div></div>
+      <div class="sub" style="margin-bottom:10px">Cumulative meter readings — the number shown on the dial at 8:30am and 5:30pm.</div>
+      ${meterRow('Pressing Machine','pressing_830','pressing_1730')}
+      ${meterRow('Tempering Machine','tempering_machine_830','tempering_machine_1730')}
+      ${meterRow('Tempering Blower','tempering_blower_830','tempering_blower_1730')}
+      ${meterRow('Autoclave','autoclave_830','autoclave_1730')}
+      ${meterRow('KE Main','ke_main_830','ke_main_1730')}
+      ${meterRow('GA-30','ga30_830','ga30_1730')}
+      <div class="frow3">
+        <div class="frow"><label>GA-30 (Autoclave) — Start</label><input type="number" step="0.001" id="up_ga30ac_s" value="${v('ga30_autoclave_start')}"></div>
+        <div class="frow"><label>GA-30 (Autoclave) — End</label><input type="number" step="0.001" id="up_ga30ac_e" value="${v('ga30_autoclave_end')}"></div>
+        <div class="frow"></div>
+      </div>
+      <div class="sub" style="margin:10px 0">Solis inverters — the day's generation (kWh), read once at 5:30pm.</div>
+      <div class="frow3">
+        <div class="frow"><label>Solis Inverter 01</label><input type="number" step="1" id="up_s1" value="${v('solis1_gen')}"></div>
+        <div class="frow"><label>Solis Inverter 02</label><input type="number" step="1" id="up_s2" value="${v('solis2_gen')}"></div>
+        <div class="frow"><label>Solis Inverter 03</label><input type="number" step="1" id="up_s3" value="${v('solis3_gen')}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Solis Inverter 04</label><input type="number" step="1" id="up_s4" value="${v('solis4_gen')}"></div>
+        <div class="frow"><label>Solis Inverter 05</label><input type="number" step="1" id="up_s5" value="${v('solis5_gen')}"></div>
+        <div class="frow"></div>
+      </div>
+      <div class="ferr" id="up_err"></div>
+      <button class="btn" type="submit">Save ${existing?'Changes':'Entry'}</button>
+    </form>`;
+}
+
+async function saveUtilPower(e){
+  e.preventDefault();
+  const errEl = document.getElementById("up_err");
+  const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
+  const payload = {
+    log_date: document.getElementById("up_date").value,
+    pressing_830:num("up_pressing_830"), pressing_1730:num("up_pressing_1730"),
+    tempering_machine_830:num("up_tempering_machine_830"), tempering_machine_1730:num("up_tempering_machine_1730"),
+    tempering_blower_830:num("up_tempering_blower_830"), tempering_blower_1730:num("up_tempering_blower_1730"),
+    autoclave_830:num("up_autoclave_830"), autoclave_1730:num("up_autoclave_1730"),
+    ke_main_830:num("up_ke_main_830"), ke_main_1730:num("up_ke_main_1730"),
+    ga30_830:num("up_ga30_830"), ga30_1730:num("up_ga30_1730"),
+    ga30_autoclave_start:num("up_ga30ac_s"), ga30_autoclave_end:num("up_ga30ac_e"),
+    solis1_gen:num("up_s1"), solis2_gen:num("up_s2"), solis3_gen:num("up_s3"), solis4_gen:num("up_s4"), solis5_gen:num("up_s5"),
+  };
+  const { error } = await sb.from("utility_power_log").upsert(payload, { onConflict:"log_date" });
+  if(error){ errEl.textContent = error.message; return; }
+  renderUtilPower();
+}
+
+function renderUtilPowerTable(canWrite){
+  const box = document.getElementById("utilPowerTableBox");
+  const rows = window.__utilPowerRows||[];
+  if(!rows.length){ box.innerHTML = `<div class="empty">No entries yet.</div>`; return; }
+  const pair = (a,b) => `${a??"—"} → ${b??"—"}`;
+  const solisTotal = r => ["solis1_gen","solis2_gen","solis3_gen","solis4_gen","solis5_gen"].reduce((s,k)=>s+Number(r[k]||0),0);
+  box.innerHTML = `<table><thead><tr>
+      <th>Date</th><th>Pressing</th><th>Tempering M.</th><th>Tempering Blower</th><th>Autoclave</th><th>KE Main</th><th>GA-30</th>
+      <th>Solis 01</th><th>Solis 02</th><th>Solis 03</th><th>Solis 04</th><th>Solis 05</th><th>Total Solis</th>${canWrite?'<th></th>':''}
+    </tr></thead><tbody>
+      ${rows.map(r=>`<tr>
+        <td>${fmtDateShort(r.log_date)}</td>
+        <td>${pair(r.pressing_830,r.pressing_1730)}</td>
+        <td>${pair(r.tempering_machine_830,r.tempering_machine_1730)}</td>
+        <td>${pair(r.tempering_blower_830,r.tempering_blower_1730)}</td>
+        <td>${pair(r.autoclave_830,r.autoclave_1730)}</td>
+        <td>${pair(r.ke_main_830,r.ke_main_1730)}</td>
+        <td>${pair(r.ga30_830,r.ga30_1730)}</td>
+        <td>${r.solis1_gen??"—"}</td><td>${r.solis2_gen??"—"}</td><td>${r.solis3_gen??"—"}</td><td>${r.solis4_gen??"—"}</td><td>${r.solis5_gen??"—"}</td>
+        <td><b>${solisTotal(r)||"—"}</b></td>
+        ${canWrite?`<td><button class="btn sec sm" type="button" onclick="utilPowerDate='${r.log_date}';renderUtilPowerForm(true);window.scrollTo(0,0)">Edit</button></td>`:''}
+      </tr>`).join("")}
+    </tbody></table>`;
+}
+
+function drawUtilPowerCharts(){
+  const ke = window.__utilKeMonthly||[];
+  const ctx1 = document.getElementById("chKeMonthly");
+  if(dashCharts["chKeMonthly"]) dashCharts["chKeMonthly"].destroy();
+  if(ctx1){
+    if(!ke.length){ ctx1.parentElement.innerHTML = `<div class="empty">No KE meter readings logged yet.</div>`; }
+    else dashCharts["chKeMonthly"] = new Chart(ctx1, { type:"bar", data:{
+      labels: ke.map(r=>monthLabel(r.month)),
+      datasets:[
+        { label:"KE Day", data: ke.map(r=>Math.round(r.ke_day_kwh)), backgroundColor:"#e8922f" },
+        { label:"KE Night", data: ke.map(r=>Math.round(r.ke_night_kwh)), backgroundColor:"#2fa8c9" },
+      ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom"}}, scales:{ y:{ beginAtZero:true } } } });
+  }
+  const solar = window.__utilSolarMonthly||[];
+  const ctx2 = document.getElementById("chSolisMonthly");
+  if(dashCharts["chSolisMonthly"]) dashCharts["chSolisMonthly"].destroy();
+  if(ctx2){
+    if(!solar.length){ ctx2.parentElement.innerHTML = `<div class="empty">No Solis generation logged yet.</div>`; }
+    else dashCharts["chSolisMonthly"] = new Chart(ctx2, { type:"bar", data:{
+      labels: solar.map(r=>monthLabel(r.month)),
+      datasets:[
+        { label:"Solis 01", data: solar.map(r=>Math.round(r.solis1_kwh)), backgroundColor:"#2fa8c9" },
+        { label:"Solis 02", data: solar.map(r=>Math.round(r.solis2_kwh)), backgroundColor:"#e5484d" },
+        { label:"Solis 03", data: solar.map(r=>Math.round(r.solis3_kwh)), backgroundColor:"#8bc34a" },
+        { label:"Solis 04", data: solar.map(r=>Math.round(r.solis4_kwh)), backgroundColor:"#9b59b6" },
+        { label:"Solis 05", data: solar.map(r=>Math.round(r.solis5_kwh)), backgroundColor:"#1fc9c3" },
+      ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom"}}, scales:{ y:{ beginAtZero:true } } } });
+  }
+  const ctx3 = document.getElementById("chSolarMonthly");
+  if(dashCharts["chSolarMonthly"]) dashCharts["chSolarMonthly"].destroy();
+  if(ctx3){
+    if(!solar.length){ ctx3.parentElement.innerHTML = `<div class="empty">No Solis generation logged yet.</div>`; }
+    else dashCharts["chSolarMonthly"] = new Chart(ctx3, { type:"bar", data:{
+      labels: solar.map(r=>monthLabel(r.month)),
+      datasets:[{ label:"Solar Generation (kWh)", data: solar.map(r=>Math.round(r.solar_total_kwh)), backgroundColor:"#1f9d5b" }]
+      }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{ beginAtZero:true } } } });
   }
 }
 

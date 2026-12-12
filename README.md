@@ -161,6 +161,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   just Add/Delete), a Machine column/picker in the table and the add/edit form, and a
   `machine` column in the CSV import/export (matched by asset code — an unrecognized code
   is left blank, never used to create a new asset).
+- `0020_utility_logs.sql` — adds `utility_air_log`, `utility_water_log`, and
+  `utility_power_log` (one row per day per sheet) for the new Utility Logs page, plus
+  `v_utility_ke_monthly` / `v_utility_solar_monthly` views that compute the KE Day/Night,
+  Solis, and Solar monthly totals from the daily meter readings. Also backfills every dated
+  entry visible on the paper-sheet photos from 25/11/26–12/12/26 — transcribed from
+  handwriting, so worth a spot-check against the paper.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -267,6 +273,17 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   read) and shown as a gallery there and on the asset's detail page. Because they're hosted in
   Supabase Storage rather than referenced from whoever's computer picked the file, every user
   sees them once the app is deployed — not just the person who uploaded them.
+- **Utility Logs** — Moiz's three daily paper logbooks, moved into the app: Air Compressors
+  (GA-30/GA-75(A)/GA-15) & Air Vessels, the Water Filtration Plant data log, and the Daily
+  Electrical Power Energy Meter sheet. Each has its own tab under "Utility Logs" with a
+  date-picker entry form (utility_technician role and managers and above can write; everyone
+  can view), a historical table, and trend charts — including the KE Day/Night consumption,
+  Solis inverter generation, and total Solar generation monthly bar charts, which are computed
+  automatically from the daily meter readings (`v_utility_ke_monthly` / `v_utility_solar_monthly`)
+  rather than entered separately. `0020_utility_logs.sql` also backfills every dated entry from
+  the paper sheets covering 25/11/26–12/12/26 — those were transcribed from handwritten photos,
+  so spot-check the early history against the paper and correct any misreads in the app (every
+  field is editable).
 - **Auto-logout** — signs out automatically after 20 minutes of no mouse/keyboard/scroll activity.
 - **Asset detail page** — click any asset for its QR code (encodes the asset code — print/scan
   with any phone camera), reliability stats (failure count, avg MTTR, total downtime) from
