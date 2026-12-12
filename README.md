@@ -167,6 +167,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Solis, and Solar monthly totals from the daily meter readings. Also backfills every dated
   entry visible on the paper-sheet photos from 25/11/26–12/12/26 — transcribed from
   handwriting, so worth a spot-check against the paper.
+- `0021_utility_monthly_history.sql` — adds `utility_monthly_history` (one row per month) for
+  KE Day/Night and Solis/Solar totals from before the daily log started (Sep-25 through
+  Nov-26, as supplied by the user from the existing Excel tracker), and updates
+  `v_utility_ke_monthly` / `v_utility_solar_monthly` to use a month's daily-computed total
+  when one exists and fall back to this table otherwise — so Dec-26 onward keeps working
+  automatically as the daily log fills in, with nothing more to add here.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
