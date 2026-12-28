@@ -483,23 +483,56 @@ async function afterLogin(s){
   document.getElementById("app").classList.add("show");
   document.getElementById("sb_who").textContent = profile ? profile.full_name : s.user.email;
   document.getElementById("sb_role").textContent = profile ? profile.role.replace(/_/g," ") : "";
+  await loadModuleAccess();
+  if(profile && profile.role==="storekeeper") reqTab = "store";
   renderSidebar();
-  navigate("dashboard");
+  navigate(defaultLandingRoute());
   loadNotifications(true);
 }
 
+// ── Module access (Admin · Access) ──────────────────────────────────────
+// Which top-level pages the CURRENT user's role can see. Loaded once at
+// login; governs navigation/routing only (see 0025_module_access.sql).
+let moduleAccess = null;
+const ALL_MODULES = [
+  {id:"dashboard", label:"Dashboard"},
+  {id:"assets", label:"Assets"},
+  {id:"work-orders", label:"Work Orders"},
+  {id:"pm-plans", label:"PM Plans"},
+  {id:"requisitions", label:"Requisitions"},
+  {id:"utility-logs", label:"Utility Logs"},
+  {id:"reports", label:"Reports"},
+  {id:"statistics", label:"Statistics"},
+];
+const ROUTE_MODULE = {
+  "dashboard":"dashboard",
+  "assets":"assets","assets-new":"assets","assets-edit":"assets","asset-detail":"assets",
+  "work-orders":"work-orders","work-orders-new":"work-orders","wo-detail":"work-orders",
+  "pm-plans":"pm-plans","pm-plans-new":"pm-plans","pm-plans-edit":"pm-plans",
+  "requisitions":"requisitions","requisitions-new":"requisitions","requisition-detail":"requisitions",
+  "utility-logs":"utility-logs",
+  "reports":"reports",
+  "statistics":"statistics",
+};
+async function loadModuleAccess(){
+  moduleAccess = {};
+  if(!profile) return;
+  const { data } = await sb.from("module_access").select("module_id,can_view").eq("role", profile.role);
+  (data||[]).forEach(r=>{ moduleAccess[r.module_id] = r.can_view; });
+}
+function canViewModule(id){
+  if(!moduleAccess) return true; // not loaded yet — fail open rather than locking the whole app
+  return moduleAccess[id] !== false;
+}
+function defaultLandingRoute(){
+  const first = ALL_MODULES.find(m=>canViewModule(m.id));
+  return first ? first.id : "dashboard";
+}
+
 function NAV(){
-  const n = [
-    {id:"dashboard", label:"Dashboard"},
-    {id:"assets", label:"Assets"},
-    {id:"work-orders", label:"Work Orders"},
-    {id:"pm-plans", label:"PM Plans"},
-    {id:"requisitions", label:"Requisitions"},
-  ];
-  n.push({id:"utility-logs", label:"Utility Logs"});
-  n.push({id:"reports", label:"Reports"});
-  n.push({id:"statistics", label:"Statistics"});
+  const n = ALL_MODULES.filter(m=>canViewModule(m.id));
   if(isAdmin()) n.push({id:"admin-users", label:"Admin · Users"});
+  if(isAdmin()) n.push({id:"admin-access", label:"Admin · Access"});
   return n;
 }
 const PAGE_TITLES = {
@@ -507,6 +540,7 @@ const PAGE_TITLES = {
   "work-orders-new":"Report Breakdown","wo-detail":"Work Order",
   "pm-plans-new":"New PM Plan","pm-plans-edit":"Edit PM Plan",
   "requisitions-new":"New Requisition","requisition-detail":"Requisition",
+  "admin-access":"Admin · Access",
 };
 
 function renderSidebar(){
@@ -516,6 +550,8 @@ function renderSidebar(){
 }
 
 function navigate(r, param){
+  const mod = ROUTE_MODULE[r];
+  if(mod && !canViewModule(mod)) r = defaultLandingRoute();
   route = r;
   if(r==="wo-detail") currentWoId = param;
   if(r==="assets-edit" || r==="asset-detail") currentAssetId = param;
@@ -543,6 +579,7 @@ function navigate(r, param){
   else if(r==="reports") renderReports();
   else if(r==="statistics") renderStatistics();
   else if(r==="admin-users") renderAdminUsers();
+  else if(r==="admin-access") renderAdminAccess();
 }
 
 /* ── Dashboard ──────────────────────────────────────────────────── */
@@ -1713,7 +1750,7 @@ function reqItemsFraction(items){
 async function renderRequisitions(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const { data, error } = await sb.from("requisitions")
-    .select("*, raiser:raised_by(full_name), requisition_items(id,status)")
+    .select("*, raiser:raised_by(full_name), requisition_items(id,status,description,unit,qty_required,qty_issued,job_no_remarks)")
     .order("raised_at", {ascending:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   window.__reqCache = data||[];
@@ -1730,18 +1767,14 @@ function renderReqBody(){
   const box = document.getElementById("reqBody");
   if(!box) return;
   const data = window.__reqCache||[];
-  let rows;
-  let heading;
   if(reqTab==="store"){
-    rows = data.filter(r=>["open","partially_fulfilled"].includes(r.status)).sort((a,b)=>new Date(a.raised_at)-new Date(b.raised_at));
-    heading = `Store Queue — oldest first (${rows.length})`;
-  } else {
-    rows = data.slice();
-    heading = `Requisitions (${rows.length})`;
+    renderReqStoreQueue(box, data);
+    return;
   }
+  const rows = data.slice();
   box.innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>${heading}</h3>${canRaiseRequisition()?`<button class="btn" onclick="navigate('requisitions-new')">+ New Requisition</button>`:''}</div>
+      <div class="ph"><h3>Requisitions (${rows.length})</h3>${canRaiseRequisition()?`<button class="btn" onclick="navigate('requisitions-new')">+ New Requisition</button>`:''}</div>
       <div class="pb">${rows.length ? `<table><thead><tr><th>Req #</th><th>Date</th><th>Raised By</th><th>Items</th><th>Status</th><th>Age</th></tr></thead><tbody>
         ${rows.map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')">
           <td>${esc(r.requisition_no)}</td>
@@ -1751,7 +1784,38 @@ function renderReqBody(){
           <td>${badge(r.status)}</td>
           <td>${reqAgeChip(r.raised_at, r.status)}</td>
         </tr>`).join("")}
-      </tbody></table>` : `<div class="empty">No requisitions${reqTab==='store'?' pending':''} yet.</div>`}</div>
+      </tbody></table>` : `<div class="empty">No requisitions yet.</div>`}</div>
+    </div>`;
+}
+
+// Store's working view: one row per PENDING LINE ITEM (not per requisition header),
+// oldest first — mirrors the paper "Requisition Pending Items" tracking sheet Store
+// already kept by hand (Date / Req # / Details / Qty / Delay / Remarks).
+function renderReqStoreQueue(box, data){
+  const lines = [];
+  data.filter(r=>["open","partially_fulfilled"].includes(r.status)).forEach(r=>{
+    (r.requisition_items||[]).forEach(it=>{
+      if(it.status==="received" || it.status==="cancelled") return;
+      const remaining = Math.max(0, Number(it.qty_required||0) - Number(it.qty_issued||0));
+      lines.push({ reqId: r.id, requisition_no: r.requisition_no, raised_at: r.raised_at,
+        description: it.description, unit: it.unit, remaining, status: it.status,
+        remarks: it.job_no_remarks });
+    });
+  });
+  lines.sort((a,b)=>new Date(a.raised_at)-new Date(b.raised_at));
+  box.innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Store Queue — pending items, oldest first (${lines.length})</h3></div>
+      <div class="pb">${lines.length ? `<table><thead><tr><th>Date</th><th>Req #</th><th>Details</th><th>Qty</th><th>Delay</th><th>Remarks</th></tr></thead><tbody>
+        ${lines.map(l=>`<tr class="rowlink" onclick="navigate('requisition-detail','${l.reqId}')">
+          <td>${fmtDateShort ? fmtDateShort(l.raised_at) : esc((l.raised_at||"").slice(0,10))}</td>
+          <td>${esc(l.requisition_no)}</td>
+          <td>${esc(l.description)}</td>
+          <td>${l.remaining}${l.unit?` ${esc(l.unit)}`:""}</td>
+          <td>${reqAgeChip(l.raised_at, "open")}${l.status==="partial"?` <span style="color:var(--muted);font-size:11px">(partial)</span>`:""}</td>
+          <td>${esc(l.remarks||"—")}</td>
+        </tr>`).join("")}
+      </tbody></table>` : `<div class="empty">Nothing pending — Store is on top of it.</div>`}</div>
     </div>`;
 }
 
@@ -2389,6 +2453,62 @@ async function updateUserField(userId, field, value){
     document.getElementById("sb_role").textContent = value.replace(/_/g," ");
     renderSidebar();
   }
+}
+
+/* ── Admin · Access (module/page visibility per role) ───────────────── */
+const ALL_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor",
+  "mechanical_technician","electrical_technician","utility_technician","storekeeper",
+  "production_manager","machine_operator"];
+
+async function renderAdminAccess(){
+  if(!isAdmin()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to view this page.</div>`; return; }
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("module_access").select("*");
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  const grid = {};
+  (data||[]).forEach(r=>{ (grid[r.role] ||= {})[r.module_id] = r.can_view; });
+  document.getElementById("content").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>Who can see which pages</h3></div>
+      <div class="pb">
+        <div class="sub" style="margin-bottom:10px">Unchecking a box hides that page from everyone with that role — it only changes what's shown in the app's menu, not what they're allowed to read or write. Super Admin and Management always keep every page, so this can't lock every admin out.</div>
+        <div style="overflow-x:auto">
+        <table><thead><tr><th>Role</th>${ALL_MODULES.map(m=>`<th>${esc(m.label)}</th>`).join("")}</tr></thead><tbody>
+          ${ALL_ROLES.map(role=>{
+            const locked = role==="super_admin" || role==="management";
+            return `<tr>
+              <td>${esc(role.replace(/_/g," "))}</td>
+              ${ALL_MODULES.map(m=>{
+                const checked = locked || grid[role]?.[m.id] !== false;
+                return `<td style="text-align:center"><input type="checkbox" id="ma_${role}_${m.id}" ${checked?'checked':''} ${locked?'disabled':''}></td>`;
+              }).join("")}
+            </tr>`;
+          }).join("")}
+        </tbody></table>
+        </div>
+        <button class="btn" type="button" onclick="saveModuleAccess()" style="margin-top:14px">Save Changes</button>
+        <div class="ferr" id="ma_err" style="margin-top:10px"></div>
+      </div>
+    </div>`;
+}
+
+async function saveModuleAccess(){
+  const errEl = document.getElementById("ma_err");
+  errEl.style.color = ""; errEl.textContent = "";
+  const rows = [];
+  ALL_ROLES.forEach(role=>{
+    if(role==="super_admin" || role==="management") return; // locked — always full access
+    ALL_MODULES.forEach(m=>{
+      const el = document.getElementById(`ma_${role}_${m.id}`);
+      if(el) rows.push({ role, module_id: m.id, can_view: el.checked });
+    });
+  });
+  const { error } = await sb.from("module_access").upsert(rows, { onConflict: "role,module_id" });
+  if(error){ errEl.textContent = error.message; return; }
+  errEl.style.color = "var(--green)";
+  errEl.textContent = "Saved.";
+  if(profile) await loadModuleAccess();
+  renderSidebar();
 }
 
 /* ── Utility Logs ───────────────────────────────────────────────────

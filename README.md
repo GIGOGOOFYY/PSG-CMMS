@@ -197,6 +197,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   is cascade-dropped along with `spare_parts`. This one is destructive — any data still
   in those tables (parts catalog, vendor list, stock ledger, location tree) is gone
   after running it.
+- `0025_module_access.sql` — adds `module_access` (role, module_id, can_view), an
+  admin-configurable table of which top-level pages each role can see in the app
+  (Dashboard, Assets, Work Orders, PM Plans, Requisitions, Utility Logs, Reports,
+  Statistics). Seeded so every role keeps full access except `storekeeper`, who is
+  scoped to Requisitions only. Governs navigation/routing only — does not change
+  row-level security. Managed from the new Admin · Access page.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -346,6 +352,15 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   generates: Store is notified at day 3, Store + Maintenance Manager at day 7 (overdue), and
   Store + Management at day 10 and every 5 days after (critical) — see migration
   `0023_requisitions.sql`. The Dashboard also gets a "Requisitions Needing Attention" card.
+  Storekeepers land on the "Store Queue" tab by default, which lists pending line items
+  (not requisition headers) oldest-first — Date/Req #/Details/Qty/Delay/Remarks — mirroring
+  the paper tracking sheet Store already kept by hand.
+- **Admin · Access** — a per-role page-visibility grid (Dashboard/Assets/Work Orders/PM
+  Plans/Requisitions/Utility Logs/Reports/Statistics), admin-editable, so a role can be
+  scoped down to only the pages it needs without a code change — e.g. storekeepers only
+  see Requisitions. Super Admin and Management always keep every page. This only hides
+  pages in the app; it doesn't change what a role can read or write in the database —
+  see migration `0025_module_access.sql`.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
   count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
   Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are
