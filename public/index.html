@@ -258,8 +258,8 @@ function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
 function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
 // Raising a requisition is manager/supervisor-only; fulfilling one (logging
 // receipts) is the storekeeper's job, same as managers can step in for either.
-function canRaiseRequisition(){ return isManager(); }
-function canFulfillRequisitions(){ return profile && STORE_ROLES.includes(profile.role); }
+function canRaiseRequisition(){ return isManager() && canEditModule('requisitions'); }
+function canFulfillRequisitions(){ return profile && STORE_ROLES.includes(profile.role) && canEditModule('requisitions'); }
 
 /* ── Sidebar toggle (mobile) ────────────────────────────────────── */
 function toggleSidebar(force){
@@ -517,12 +517,19 @@ const ROUTE_MODULE = {
 async function loadModuleAccess(){
   moduleAccess = {};
   if(!profile) return;
-  const { data } = await sb.from("module_access").select("module_id,can_view").eq("role", profile.role);
-  (data||[]).forEach(r=>{ moduleAccess[r.module_id] = r.can_view; });
+  const { data } = await sb.from("module_access").select("module_id,access_level").eq("role", profile.role);
+  (data||[]).forEach(r=>{ moduleAccess[r.module_id] = r.access_level; });
 }
+// "none" = hidden from nav/routing entirely. "view" = page is visible but every
+// add/edit/delete action on it is hidden. "full" = unrestricted (the default,
+// and the only state before this access-level system existed).
 function canViewModule(id){
   if(!moduleAccess) return true; // not loaded yet — fail open rather than locking the whole app
-  return moduleAccess[id] !== false;
+  return moduleAccess[id] !== "none";
+}
+function canEditModule(id){
+  if(!moduleAccess) return true; // not loaded yet — fail open rather than locking the whole app
+  return moduleAccess[id] !== "none" && moduleAccess[id] !== "view";
 }
 function defaultLandingRoute(){
   const first = ALL_MODULES.find(m=>canViewModule(m.id));
@@ -641,7 +648,7 @@ async function renderDashboard(){
       <div class="chart-box"><h4>Assets by Status</h4><div class="cwrap"><canvas id="chAssetStatus"></canvas></div></div>
     </div>
     <div class="panel">
-      <div class="ph"><h3>Recent Work Orders</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
+      <div class="ph"><h3>Recent Work Orders</h3>${canEditModule('work-orders')?`<button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>`:''}</div>
       <div class="pb" id="recentWoBox"></div>
     </div>
 
@@ -753,7 +760,7 @@ function renderWoBulkBar(){
   box.innerHTML = `
     <span style="font-size:13px;color:var(--muted)">${n} selected</span>
     <button class="btn sec" type="button" onclick="bulkCloseWos()">Close Selected</button>
-    ${isAdmin()?`<button class="btn danger" type="button" onclick="bulkDeleteWos()">Delete Selected</button>`:''}
+    ${(isAdmin() && canEditModule('work-orders'))?`<button class="btn danger" type="button" onclick="bulkDeleteWos()">Delete Selected</button>`:''}
     <button class="btn sec" type="button" onclick="woSelected.clear();renderWorkOrders()">Clear</button>`;
 }
 async function bulkCloseWos(){
@@ -781,7 +788,7 @@ async function renderAssets(){
   const { data, error } = await sb.from("assets").select("*").order("asset_code");
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   assetsCache = data||[];
-  const canEdit = isManager();
+  const canEdit = isManager() && canEditModule('assets');
   document.getElementById("content").innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Assets (${assetsCache.length})</h3>
@@ -878,12 +885,12 @@ function assetForm(a, submitFn, title, cancelRoute){
 }
 
 function renderAddAsset(){
-  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to add assets.</div>`; return; }
+  if(!isManager() || !canEditModule('assets')){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to add assets.</div>`; return; }
   document.getElementById("content").innerHTML = assetForm(null, "submitAddAsset", "Add Asset", "assets");
 }
 
 function renderEditAsset(){
-  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to edit assets.</div>`; return; }
+  if(!isManager() || !canEditModule('assets')){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to edit assets.</div>`; return; }
   const a = assetsCache.find(x=>x.id===currentAssetId);
   if(!a){ navigate("assets"); return; }
   document.getElementById("content").innerHTML = `
@@ -1035,7 +1042,7 @@ async function renderAssetDetail(){
       </div>
       <h3 style="font-size:13px;margin:18px 0 6px">Nameplate / Equipment Photos</h3>
       <div id="assetPhotoPreviewBox" style="max-width:480px;margin-bottom:8px"></div>
-      ${isManager()?`<div style="font-size:11.5px;color:var(--muted);margin-bottom:18px">Manage photos from <a href="#" onclick="navigate('assets-edit','${a.id}');return false">Edit Asset</a>.</div>`:''}
+      ${(isManager() && canEditModule('assets'))?`<div style="font-size:11.5px;color:var(--muted);margin-bottom:18px">Manage photos from <a href="#" onclick="navigate('assets-edit','${a.id}');return false">Edit Asset</a>.</div>`:''}
 
       <h3 style="font-size:13px;margin:18px 0 6px">Links & Manuals (CAD, schematics, scanned docs — paste any URL)</h3>
       <ul style="margin-bottom:8px">
@@ -1081,7 +1088,7 @@ async function renderAssetDetail(){
 
       <h3 style="font-size:13px;margin:18px 0 6px">Work Order History</h3>
       ${woTable(wos||[])}
-      ${isManager()?`<button class="btn sec" style="margin-top:14px" onclick="navigate('assets-edit','${a.id}')">Edit Asset</button>`:''}
+      ${(isManager() && canEditModule('assets'))?`<button class="btn sec" style="margin-top:14px" onclick="navigate('assets-edit','${a.id}')">Edit Asset</button>`:''}
       <button class="btn sec" style="margin-top:14px;margin-left:8px" onclick="navigate('assets')">Back</button>
     </div>`;
 
@@ -1153,7 +1160,7 @@ async function renderWorkOrders(){
         <div class="ph"><h3>Work Orders (${(data||[]).length})</h3>
           <div style="display:flex;gap:8px">
             <button class="btn sec" onclick="exportWoCsv()">Export CSV</button>
-            <button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>
+            ${canEditModule('work-orders')?`<button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>`:''}
           </div>
         </div>
         <div class="tabbar">
@@ -1174,7 +1181,7 @@ async function renderWorkOrders(){
       <div class="ph"><h3>Work Orders (${(data||[]).length})</h3>
         <div style="display:flex;gap:8px">
           <button class="btn sec" onclick="exportWoCsv()">Export CSV</button>
-          <button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>
+          ${canEditModule('work-orders')?`<button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button>`:''}
         </div>
       </div>
       <div class="tabbar">
@@ -1210,6 +1217,7 @@ function exportWoCsv(){
 }
 
 async function renderReportBreakdown(){
+  if(!canEditModule('work-orders')){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to report a breakdown.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const { data: assets } = await sb.from("assets").select("id,asset_code,name").order("asset_code");
   assetsCache = assets||[];
@@ -1363,7 +1371,7 @@ async function renderWoDetail(){
       <div class="ferr" id="wd_err"></div>
       <button class="btn sec" onclick="saveWoFields()">Save Costs / Root Cause</button>
       <button class="btn sec" type="button" onclick="navigate('work-orders')" style="margin-left:8px">Back</button>
-      ${isAdmin()?`<button class="btn danger" type="button" onclick="deleteWorkOrder()" style="margin-left:8px;float:right">Delete Work Order</button>`:''}
+      ${(isAdmin() && canEditModule('work-orders'))?`<button class="btn danger" type="button" onclick="deleteWorkOrder()" style="margin-left:8px;float:right">Delete Work Order</button>`:''}
     </div>`;
 
   renderWoTimeline(wo);
@@ -1380,7 +1388,7 @@ function toLocalDtInput(iso){
 function renderWoTimeline(wo){
   const box = document.getElementById("woTimeline");
   if(!box) return;
-  const canEdit = isManager();
+  const canEdit = isManager() && canEditModule('work-orders');
   box.innerHTML = WO_STEPS.map(([k,label])=>{
     if(editingWoTimeField === k){
       return `<li class="${wo[k]?'done':''}">
@@ -1588,7 +1596,7 @@ async function renderPmPlans(){
     completed = wos||[];
   }
 
-  const planRow = p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td style="white-space:nowrap">${isManager()?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button> <button class="btn danger sm" onclick="deletePmPlan('${p.id}','${esc(p.name).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`;
+  const planRow = p=>`<tr><td>${esc(p.assets?.asset_code||"")} ${esc(p.assets?.name||"")}</td><td>${esc(p.name)}</td><td>${badge(p.trigger_type)}</td><td>${fmtDt(p.next_due_at)}</td><td>${badge(p.is_active)}</td><td style="white-space:nowrap">${(isManager() && canEditModule('pm-plans'))?`<button class="btn sec sm" onclick="navigate('pm-plans-edit','${p.id}')">Edit</button> <button class="btn danger sm" onclick="deletePmPlan('${p.id}','${esc(p.name).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`;
   const planTable = rows => rows.length ? `<table><thead><tr><th>Asset</th><th>Plan</th><th>Trigger</th><th>Next Due</th><th>Active</th><th></th></tr></thead><tbody>${rows.map(planRow).join("")}</tbody></table>` : `<div class="empty">Nothing here.</div>`;
 
   let body, currentList = [];
@@ -1607,7 +1615,7 @@ async function renderPmPlans(){
         <div style="display:flex;gap:8px">
           ${isManager()?`<button class="btn sec" onclick="generateDueWorkOrders()" title="Runs automatically every night at 1 AM — use this only to force a run right now">Generate Now (${pending.length} due)</button>`:''}
           ${isManager() && pmTab!=="completed" && currentList.length ? `<button class="btn danger" onclick="deleteAllPmPlans()">Delete All (${currentList.length})</button>`:''}
-          ${isManager()?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
+          ${(isManager() && canEditModule('pm-plans'))?`<button class="btn" onclick="navigate('pm-plans-new')">+ New PM Plan</button>`:''}
         </div>
       </div>
       <div class="sub" style="padding:0 18px 10px">Due PM plans are turned into work orders automatically every night at 1 AM — the button above is only for forcing an extra run in between.</div>
@@ -1666,7 +1674,7 @@ async function generateDueWorkOrders(){
 }
 
 async function renderPmPlanForm(planId){
-  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage PM plans.</div>`; return; }
+  if(!isManager() || !canEditModule('pm-plans')){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage PM plans.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const [{ data: assets }, planRes, { data: crafts }] = await Promise.all([
     sb.from("assets").select("id,asset_code,name").order("asset_code"),
@@ -1954,7 +1962,7 @@ async function renderRequisitionDetail(){
   window.__currentReqItems = items||[];
 
   const canFulfill = canFulfillRequisitions();
-  const canClose = canFulfill || isManager();
+  const canClose = canFulfill || (isManager() && canEditModule('requisitions'));
   const openish = ["open","partially_fulfilled"].includes(req.status);
 
   document.getElementById("content").innerHTML = `
@@ -1985,7 +1993,7 @@ async function renderRequisitionDetail(){
       </div>
 
       <div style="margin-top:14px">
-        ${openish && isManager() && req.status==='open' ? `<button class="btn danger" type="button" onclick="cancelRequisition()">Cancel Requisition</button>` : ''}
+        ${openish && isManager() && canEditModule('requisitions') && req.status==='open' ? `<button class="btn danger" type="button" onclick="cancelRequisition()">Cancel Requisition</button>` : ''}
         ${openish && canClose ? `<button class="btn sec" type="button" onclick="forceCloseRequisition()" style="margin-left:8px">Force Close</button>` : ''}
         <button class="btn sec" type="button" onclick="navigate('requisitions')" style="margin-left:8px">Back</button>
       </div>
@@ -2460,18 +2468,38 @@ const ALL_ROLES = ["super_admin","management","maintenance_manager","maintenance
   "mechanical_technician","electrical_technician","utility_technician","storekeeper",
   "production_manager","machine_operator"];
 
+const ACCESS_LEVEL_STYLE = {
+  full: { label:"Full access", bg:"#e5f5ec", fg:"var(--green)" },
+  view: { label:"View only", bg:"#fff3da", fg:"var(--amber)" },
+  none: { label:"No access", bg:"#fde8e8", fg:"var(--danger)" },
+};
+
+function accessLevelSelectHtml(id, value, locked){
+  const opts = ["full","view","none"].map(v=>`<option value="${v}" ${value===v?'selected':''}>${ACCESS_LEVEL_STYLE[v].label}</option>`).join("");
+  const style = ACCESS_LEVEL_STYLE[value]||ACCESS_LEVEL_STYLE.full;
+  return `<select id="${id}" ${locked?'disabled':''} onchange="recolorAccessSelect(this)"
+    style="background:${style.bg};color:${style.fg};font-weight:600;border:none;border-radius:6px;padding:4px 6px;font-size:12px">${opts}</select>`;
+}
+function recolorAccessSelect(el){
+  const style = ACCESS_LEVEL_STYLE[el.value]||ACCESS_LEVEL_STYLE.full;
+  el.style.background = style.bg; el.style.color = style.fg;
+}
+
 async function renderAdminAccess(){
   if(!isAdmin()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to view this page.</div>`; return; }
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const { data, error } = await sb.from("module_access").select("*");
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   const grid = {};
-  (data||[]).forEach(r=>{ (grid[r.role] ||= {})[r.module_id] = r.can_view; });
+  (data||[]).forEach(r=>{ (grid[r.role] ||= {})[r.module_id] = r.access_level; });
   document.getElementById("content").innerHTML = `
     <div class="panel">
-      <div class="ph"><h3>Who can see which pages</h3></div>
+      <div class="ph"><h3>Who can see and edit which pages</h3></div>
       <div class="pb">
-        <div class="sub" style="margin-bottom:10px">Unchecking a box hides that page from everyone with that role — it only changes what's shown in the app's menu, not what they're allowed to read or write. Super Admin and Management always keep every page, so this can't lock every admin out.</div>
+        <div class="sub" style="margin-bottom:10px">Set each role's access per page. <b>No access</b> hides the page entirely (not in the menu, can't be opened).
+          <b>View only</b> shows the page but hides every add/edit/delete action on it. <b>Full access</b> is unrestricted. This changes only what the app shows —
+          it doesn't change what's actually readable/writable in the database (that's still governed by row-level security). Super Admin and Management always
+          keep Full access everywhere, so this can't lock every admin out.</div>
         <div style="overflow-x:auto">
         <table><thead><tr><th>Role</th>${ALL_MODULES.map(m=>`<th>${esc(m.label)}</th>`).join("")}</tr></thead><tbody>
           ${ALL_ROLES.map(role=>{
@@ -2479,8 +2507,8 @@ async function renderAdminAccess(){
             return `<tr>
               <td>${esc(role.replace(/_/g," "))}</td>
               ${ALL_MODULES.map(m=>{
-                const checked = locked || grid[role]?.[m.id] !== false;
-                return `<td style="text-align:center"><input type="checkbox" id="ma_${role}_${m.id}" ${checked?'checked':''} ${locked?'disabled':''}></td>`;
+                const value = locked ? "full" : (grid[role]?.[m.id] || "full");
+                return `<td style="text-align:center">${accessLevelSelectHtml(`ma_${role}_${m.id}`, value, locked)}</td>`;
               }).join("")}
             </tr>`;
           }).join("")}
@@ -2500,7 +2528,7 @@ async function saveModuleAccess(){
     if(role==="super_admin" || role==="management") return; // locked — always full access
     ALL_MODULES.forEach(m=>{
       const el = document.getElementById(`ma_${role}_${m.id}`);
-      if(el) rows.push({ role, module_id: m.id, can_view: el.checked });
+      if(el) rows.push({ role, module_id: m.id, access_level: el.value });
     });
   });
   const { error } = await sb.from("module_access").upsert(rows, { onConflict: "role,module_id" });
@@ -2607,6 +2635,7 @@ function renderUtilAirForm(canWrite){
 async function saveUtilAir(e){
   e.preventDefault();
   const errEl = document.getElementById("ua_err");
+  if(!canEditModule('utility-logs')){ errEl.textContent = "You don't have permission to log this."; return; }
   const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
   const bool = id => document.getElementById(id).checked;
   const payload = { log_date: document.getElementById("ua_date").value };
@@ -2744,6 +2773,7 @@ function renderUtilWaterForm(canWrite){
 async function saveUtilWater(e){
   e.preventDefault();
   const errEl = document.getElementById("uw_err");
+  if(!canEditModule('utility-logs')){ errEl.textContent = "You don't have permission to log this."; return; }
   const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
   const payload = {
     log_date: document.getElementById("uw_date").value,
@@ -2880,6 +2910,7 @@ function renderUtilPowerForm(canWrite){
 async function saveUtilPower(e){
   e.preventDefault();
   const errEl = document.getElementById("up_err");
+  if(!canEditModule('utility-logs')){ errEl.textContent = "You don't have permission to log this."; return; }
   const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
   const payload = {
     log_date: document.getElementById("up_date").value,

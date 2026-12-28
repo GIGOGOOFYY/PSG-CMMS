@@ -203,6 +203,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   Statistics). Seeded so every role keeps full access except `storekeeper`, who is
   scoped to Requisitions only. Governs navigation/routing only — does not change
   row-level security. Managed from the new Admin · Access page.
+- `0026_module_access_levels.sql` — upgrades `module_access.can_view` (boolean) to
+  `access_level` (`'none' | 'view' | 'full'`), so seeing a page and being able to
+  add/edit/delete on it are separate settings. `view` shows the page but hides every
+  add/edit/delete control on it (enforced at each of those call sites in the app,
+  not just at the nav level). Existing data maps straight across (`true` → `full`,
+  `false` → `none`).
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -356,11 +362,13 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   (not requisition headers) oldest-first — Date/Req #/Details/Qty/Delay/Remarks — mirroring
   the paper tracking sheet Store already kept by hand.
 - **Admin · Access** — a per-role page-visibility grid (Dashboard/Assets/Work Orders/PM
-  Plans/Requisitions/Utility Logs/Reports/Statistics), admin-editable, so a role can be
-  scoped down to only the pages it needs without a code change — e.g. storekeepers only
-  see Requisitions. Super Admin and Management always keep every page. This only hides
-  pages in the app; it doesn't change what a role can read or write in the database —
-  see migration `0025_module_access.sql`.
+  Plans/Requisitions/Utility Logs/Reports/Statistics), admin-editable with three levels
+  per role per page — **No access** (hidden from the menu entirely), **View only** (page
+  opens, but every add/edit/delete button on it is hidden), **Full access** (unrestricted).
+  Super Admin and Management always keep Full access everywhere. This only changes what
+  the app shows; it doesn't change what a role can read or write in the database (that's
+  still governed by row-level security) — see migrations `0025_module_access.sql` /
+  `0026_module_access_levels.sql`.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
   count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
   Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are
