@@ -179,6 +179,16 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   without existing in a `spare_parts` catalog row. Does not drop `spare_parts`, `vendors`,
   `locations`, or `stock_transactions` — those tables and any data in them are left untouched,
   just unused by the app now.
+- `0023_requisitions.sql` — adds the Requisition Tracking, Fulfillment & Reminder system:
+  `requisitions` (header, auto-numbered `RQ-2026-00001`), `requisition_items` (line items, free
+  text, optionally linked to an asset and/or work order), `requisition_receipts` (an append-only
+  GRN/partial-delivery log), and `requisition_status_log` (audit trail). A trigger rolls receipts
+  up into each item's `qty_issued`/status and the parent requisition's status automatically. Also
+  adds a small generic `app_notifications` / `app_notification_reads` pair (bell icon + critical
+  pop-up on login), and a `pg_cron` job (`check_requisition_reminders()`, same mechanism as 0011's
+  PM scheduler) that nightly notifies Store at day 3, Store + Maintenance Manager at day 7
+  (overdue), and Store + Management at day 10 and every 5 days after (critical) for any
+  requisition still open or partially fulfilled.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -260,6 +270,10 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
 - **Parts used** — free-text log per work order (part name, quantity, unit cost); no inventory
   catalog. The underlying `spare_parts` / `vendors` / `locations` tables from earlier migrations
   still exist in the database (data preserved) but are no longer used by the app.
+- **Requisitions** — the Maintenance → Store procurement workflow: a header (`requisitions`) with
+  free-text line items (`requisition_items`), fulfilled via an append-only receiving ledger
+  (`requisition_receipts`) that rolls up into item/requisition status automatically, with a
+  nightly `pg_cron` job escalating reminders the longer one sits open.
 
 ## App features
 
@@ -313,6 +327,17 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   the cost into the work order's `parts_cost`, same as before. There is no Inventory module
   (Spare Parts / Reorder Planning / Vendors) or Locations page — removed in favor of manual entry;
   see migration `0022_manual_parts_used.sql`.
+- **Requisitions** — tracks the "Material Requisition Slip" → Store procurement workflow so a
+  forgotten request can't silently age for months the way it could on paper. Supervisors/managers
+  raise a requisition (auto-numbered `RQ-2026-00001`) with free-text line items — optionally tied
+  to a machine and/or a work order. Storekeepers (and managers) work a dedicated "Store Queue" tab
+  (oldest first), logging receipts per line with support for partial deliveries; the requisition's
+  status (Open → Partially Fulfilled → Closed, or Cancelled) rolls up automatically as items are
+  received, with a full status-change audit trail and an optional accountability note. A bell icon
+  in the topbar and a dismissible pop-up on login surface reminders a nightly `pg_cron` job
+  generates: Store is notified at day 3, Store + Maintenance Manager at day 7 (overdue), and
+  Store + Management at day 10 and every 5 days after (critical) — see migration
+  `0023_requisitions.sql`. The Dashboard also gets a "Requisitions Needing Attention" card.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
   count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
   Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are

@@ -68,6 +68,26 @@ nav#sidebar{flex:1;overflow-y:auto;padding:8px 0}
 #idleNote{font-size:11px;color:var(--muted)}
 #content{flex:1;overflow-y:auto;padding:22px}
 #scrim{display:none;position:fixed;inset:0;background:rgba(0,0,0,.35);z-index:30}
+#notifBell{position:relative;background:none;border:0;font-size:18px;padding:4px 6px;line-height:1}
+#notifBadge{position:absolute;top:-2px;right:-2px;background:var(--danger);color:#fff;font-size:10px;font-weight:700;border-radius:999px;min-width:16px;height:16px;display:flex;align-items:center;justify-content:center;padding:0 3px}
+#notifDropdown{position:absolute;right:0;top:34px;width:320px;max-height:420px;overflow-y:auto;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--sh);z-index:60}
+.notif-item{padding:10px 14px;border-bottom:1px solid var(--line);cursor:pointer}
+.notif-item:hover{background:var(--panel2)}
+.notif-item .nt{font-size:12.5px;font-weight:600}
+.notif-item .nb{font-size:11.5px;color:var(--muted);margin-top:2px}
+.notif-item .nwhen{font-size:10.5px;color:var(--muted);margin-top:4px}
+.notif-item.sev-critical .nt{color:var(--danger)}
+.notif-item.sev-warning .nt{color:var(--amber)}
+.notif-hd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;justify-content:space-between;align-items:center;font-size:12px;font-weight:700}
+.notif-hd a{font-size:11.5px;font-weight:500;color:var(--accent);cursor:pointer}
+#critNotifModal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:90;align-items:center;justify-content:center}
+#critNotifModal.show{display:flex}
+.crit-card{background:#fff;width:440px;max-width:92vw;max-height:80vh;overflow-y:auto;border-radius:12px;padding:22px 24px;box-shadow:0 20px 60px rgba(0,0,0,.3)}
+.crit-card h3{color:var(--danger);font-size:16px;margin-bottom:4px}
+.crit-card .sub{margin-bottom:14px}
+.crit-item{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin-bottom:10px}
+.crit-item .nt{font-weight:700;font-size:13px}
+.crit-item .nb{font-size:12px;color:var(--muted);margin:3px 0 8px}
 @media (max-width:860px){
   #hamburger{display:block}
   #sidebarWrap{position:fixed;left:-240px;top:0;transition:left .2s}
@@ -116,6 +136,9 @@ tr.rowlink:hover td{background:var(--panel2);cursor:pointer}
 .b-closed,.b-low,.b-decommissioned,.b-adjustment{background:#eee;color:var(--muted)}
 .b-medium,.b-production_cycle{background:#fff3da;color:var(--amber)}
 .b-high{background:#ffe3d6;color:#c9602b}
+.b-partially_fulfilled,.b-partial{background:#fff3da;color:var(--amber)}
+.b-received{background:#e5f5ec;color:var(--green)}
+.b-pending{background:#eee;color:var(--muted)}
 form.card{padding:18px;max-width:680px}
 .frow{margin-bottom:14px}
 .frow label{display:block;font-size:12.5px;font-weight:600;color:#33404d;margin-bottom:5px}
@@ -164,6 +187,7 @@ form.card{padding:18px;max-width:680px}
 </div>
 
 <div id="scrim" onclick="toggleSidebar(false)"></div>
+<div id="critNotifModal" class="hidden"></div>
 <div id="app">
   <div id="sidebarWrap">
     <div class="sb-header">
@@ -185,7 +209,13 @@ form.card{padding:18px;max-width:680px}
         <button id="hamburger" onclick="toggleSidebar()">☰</button>
         <h1 id="pageTitle">Dashboard</h1>
       </div>
-      <div id="idleNote"></div>
+      <div style="display:flex;align-items:center;gap:14px">
+        <div id="idleNote"></div>
+        <div style="position:relative">
+          <button id="notifBell" onclick="toggleNotifDropdown()">🔔<span id="notifBadge" class="hidden">0</span></button>
+          <div id="notifDropdown" class="hidden"></div>
+        </div>
+      </div>
     </div>
     <div id="content"></div>
   </div>
@@ -214,14 +244,22 @@ let currentWoCache = null;
 let editingWoTimeField = null;
 let utilTab = "air";
 let pmTab = "pending";
+let currentReqId = null;
+let reqTab = "all";
+let editingReqItemId = null;
 
 /* ── Role-based access ─────────────────────────────────────────── */
 const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
 const ADMIN_ROLES = ["super_admin","management"];
 const UTILITY_LOG_ROLES = ["utility_technician"].concat(MANAGER_ROLES);
+const STORE_ROLES = ["storekeeper"].concat(MANAGER_ROLES);
 function canLogUtility(){ return profile && UTILITY_LOG_ROLES.includes(profile.role); }
 function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
 function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
+// Raising a requisition is manager/supervisor-only; fulfilling one (logging
+// receipts) is the storekeeper's job, same as managers can step in for either.
+function canRaiseRequisition(){ return isManager(); }
+function canFulfillRequisitions(){ return profile && STORE_ROLES.includes(profile.role); }
 
 /* ── Sidebar toggle (mobile) ────────────────────────────────────── */
 function toggleSidebar(force){
@@ -253,6 +291,128 @@ function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;"
 function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString(); }catch(e){ return s; } }
 function fmtMoney(n){ if(n==null) return "—"; return Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
+function timeAgo(s){
+  if(!s) return "—";
+  const ms = Date.now() - new Date(s).getTime();
+  const days = Math.floor(ms/86400000);
+  if(days>=1) return days+"d ago";
+  const hrs = Math.floor(ms/3600000);
+  if(hrs>=1) return hrs+"h ago";
+  return Math.max(1,Math.floor(ms/60000))+"m ago";
+}
+function ageDays(s){ return s ? Math.floor((Date.now()-new Date(s).getTime())/86400000) : 0; }
+
+/* ── In-app notifications (bell + critical pop-up) ───────────────── */
+window.__notifAll = [];
+window.__notifReadIds = new Set();
+window.__shownCriticalPopup = false;
+
+async function loadNotifications(showPopupIfCritical){
+  if(!profile) return;
+  const { data, error } = await sb.from("app_notifications")
+    .select("*").or(`target_role.eq.${profile.role},target_user_id.eq.${session.user.id}`)
+    .order("created_at", {ascending:false}).limit(100);
+  if(error) return;
+  window.__notifAll = data||[];
+  const ids = window.__notifAll.map(n=>n.id);
+  if(ids.length){
+    const { data: reads } = await sb.from("app_notification_reads").select("notification_id").eq("user_id", session.user.id).in("notification_id", ids);
+    window.__notifReadIds = new Set((reads||[]).map(r=>r.notification_id));
+  } else {
+    window.__notifReadIds = new Set();
+  }
+  renderNotifBadge();
+  if(showPopupIfCritical && !window.__shownCriticalPopup){
+    const crits = unreadNotifs().filter(n=>n.severity==="critical");
+    if(crits.length){ window.__shownCriticalPopup = true; showCriticalPopup(crits); }
+  }
+  const dd = document.getElementById("notifDropdown");
+  if(dd && !dd.classList.contains("hidden")) renderNotifDropdown();
+}
+
+function unreadNotifs(){ return window.__notifAll.filter(n=>!window.__notifReadIds.has(n.id)); }
+
+function renderNotifBadge(){
+  const n = unreadNotifs().length;
+  const el = document.getElementById("notifBadge");
+  if(!el) return;
+  el.textContent = n>99 ? "99+" : String(n);
+  el.classList.toggle("hidden", n===0);
+}
+
+function toggleNotifDropdown(){
+  const dd = document.getElementById("notifDropdown");
+  if(!dd) return;
+  if(dd.classList.contains("hidden")){ renderNotifDropdown(); dd.classList.remove("hidden"); }
+  else dd.classList.add("hidden");
+}
+
+function renderNotifDropdown(){
+  const dd = document.getElementById("notifDropdown");
+  if(!dd) return;
+  const items = window.__notifAll.slice(0,30);
+  dd.innerHTML = `
+    <div class="notif-hd"><span>Notifications</span>${unreadNotifs().length?`<a onclick="markAllNotifRead()">Mark all read</a>`:''}</div>
+    ${items.length ? items.map(n=>`
+      <div class="notif-item sev-${esc(n.severity)}" onclick="openNotif('${n.id}','${n.reference_table||''}','${n.reference_id||''}')" style="${window.__notifReadIds.has(n.id)?'opacity:.55':''}">
+        <div class="nt">${esc(n.title)}</div>
+        <div class="nb">${esc(n.body||"")}</div>
+        <div class="nwhen">${timeAgo(n.created_at)}</div>
+      </div>`).join("") : `<div class="notif-item" style="cursor:default;color:var(--muted)">No notifications yet.</div>`}`;
+}
+
+async function markNotifRead(id){
+  if(window.__notifReadIds.has(id)) return;
+  window.__notifReadIds.add(id);
+  renderNotifBadge();
+  const { error } = await sb.from("app_notification_reads").insert({ notification_id: id, user_id: session.user.id });
+  if(error && !/duplicate/i.test(error.message)){ /* non-fatal */ }
+}
+
+async function markAllNotifRead(){
+  const ids = unreadNotifs().map(n=>n.id);
+  for(const id of ids) await markNotifRead(id);
+  renderNotifDropdown();
+}
+
+function openNotif(id, refTable, refId){
+  markNotifRead(id);
+  document.getElementById("notifDropdown").classList.add("hidden");
+  if(refTable==="requisitions" && refId) navigate("requisition-detail", refId);
+}
+
+function showCriticalPopup(list){
+  const modal = document.getElementById("critNotifModal");
+  modal.innerHTML = `
+    <div class="crit-card">
+      <h3>⚠ Needs attention</h3>
+      <div class="sub">${list.length} item(s) have been sitting unactioned for a while.</div>
+      <div id="critList">
+        ${list.map(n=>`
+          <div class="crit-item" id="crit_${n.id}">
+            <div class="nt">${esc(n.title)}</div>
+            <div class="nb">${esc(n.body||"")}</div>
+            <div style="display:flex;gap:8px">
+              <button class="btn sm" type="button" onclick="dismissCriticalNotif('${n.id}','${n.reference_table||''}','${n.reference_id||''}',true)">View</button>
+              <button class="btn sec sm" type="button" onclick="dismissCriticalNotif('${n.id}','','',false)">Dismiss</button>
+            </div>
+          </div>`).join("")}
+      </div>
+      <button class="btn sec" type="button" onclick="document.getElementById('critNotifModal').classList.remove('show')" style="margin-top:4px">Dismiss all</button>
+    </div>`;
+  modal.classList.add("show");
+}
+
+function dismissCriticalNotif(id, refTable, refId, view){
+  markNotifRead(id);
+  const el = document.getElementById("crit_"+id);
+  if(el) el.remove();
+  if(!document.getElementById("critList").children.length) document.getElementById("critNotifModal").classList.remove("show");
+  if(view && refTable==="requisitions" && refId){
+    document.getElementById("critNotifModal").classList.remove("show");
+    navigate("requisition-detail", refId);
+  }
+}
 function conditionBadge(score){
   const labels = {1:"1 - Failed",2:"2 - Poor",3:"3 - Fair",4:"4 - Good",5:"5 - Excellent"};
   const cls = score<=2 ? "critical" : score===3 ? "medium" : "open";
@@ -325,6 +485,7 @@ async function afterLogin(s){
   document.getElementById("sb_role").textContent = profile ? profile.role.replace(/_/g," ") : "";
   renderSidebar();
   navigate("dashboard");
+  loadNotifications(true);
 }
 
 function NAV(){
@@ -333,6 +494,7 @@ function NAV(){
     {id:"assets", label:"Assets"},
     {id:"work-orders", label:"Work Orders"},
     {id:"pm-plans", label:"PM Plans"},
+    {id:"requisitions", label:"Requisitions"},
   ];
   n.push({id:"utility-logs", label:"Utility Logs"});
   n.push({id:"reports", label:"Reports"});
@@ -344,6 +506,7 @@ const PAGE_TITLES = {
   "assets-new":"Add Asset","assets-edit":"Edit Asset","asset-detail":"Asset Detail",
   "work-orders-new":"Report Breakdown","wo-detail":"Work Order",
   "pm-plans-new":"New PM Plan","pm-plans-edit":"Edit PM Plan",
+  "requisitions-new":"New Requisition","requisition-detail":"Requisition",
 };
 
 function renderSidebar(){
@@ -357,6 +520,7 @@ function navigate(r, param){
   if(r==="wo-detail") currentWoId = param;
   if(r==="assets-edit" || r==="asset-detail") currentAssetId = param;
   if(r==="pm-plans-edit") currentPmId = param;
+  if(r==="requisition-detail") currentReqId = param;
   toggleSidebar(false);
   renderSidebar();
   const page = NAV().find(n=>n.id===r);
@@ -372,6 +536,9 @@ function navigate(r, param){
   else if(r==="pm-plans") renderPmPlans();
   else if(r==="pm-plans-new") renderPmPlanForm(null);
   else if(r==="pm-plans-edit") renderPmPlanForm(currentPmId);
+  else if(r==="requisitions") renderRequisitions();
+  else if(r==="requisitions-new") renderRequisitionForm();
+  else if(r==="requisition-detail") renderRequisitionDetail();
   else if(r==="utility-logs") renderUtilityLogs();
   else if(r==="reports") renderReports();
   else if(r==="statistics") renderStatistics();
@@ -384,6 +551,7 @@ async function renderDashboard(){
   const [
     { data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs },
     { data: utilAirRows }, { data: utilWaterRows }, { data: utilPowerRows }, { data: keMonthly }, { data: solarMonthly },
+    { data: openReqs },
   ] = await Promise.all([
     sb.from("work_orders").select("id,status").not("status","in","(closed,cancelled)"),
     sb.from("v_work_order_kpis").select("*"),
@@ -394,6 +562,7 @@ async function renderDashboard(){
     sb.from("utility_power_log").select("*").order("log_date",{ascending:false}).limit(400),
     sb.from("v_utility_ke_monthly").select("*").order("month"),
     sb.from("v_utility_solar_monthly").select("*").order("month"),
+    sb.from("requisitions").select("id,requisition_no,raised_at,status").in("status",["open","partially_fulfilled"]).order("raised_at"),
   ]);
   window.__utilAirRows = utilAirRows||[];
   window.__utilWaterRows = utilWaterRows||[];
@@ -438,6 +607,18 @@ async function renderDashboard(){
       <div class="ph"><h3>Recent Work Orders</h3><button class="btn" onclick="navigate('work-orders-new')">+ Report Breakdown</button></div>
       <div class="pb" id="recentWoBox"></div>
     </div>
+
+    ${(function(){
+      const reqs = (openReqs||[]).map(r=>Object.assign({}, r, {age: ageDays(r.raised_at)}));
+      const aging = reqs.filter(r=>r.age>=3).sort((a,b)=>b.age-a.age);
+      if(!reqs.length) return "";
+      return `<div class="panel">
+        <div class="ph"><h3>Requisitions Needing Attention (${aging.length})</h3><button class="btn sec" onclick="navigate('requisitions')">Open Requisitions →</button></div>
+        <div class="pb">${aging.length ? `<table><thead><tr><th>Req #</th><th>Age</th><th>Status</th></tr></thead><tbody>
+          ${aging.slice(0,10).map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')"><td>${esc(r.requisition_no)}</td><td>${reqAgeChip(r.raised_at, r.status)}</td><td>${badge(r.status)}</td></tr>`).join("")}
+        </tbody></table>` : `<div class="empty">Nothing aging past 3 days — Store is on top of it.</div>`}</div>
+      </div>`;
+    })()}
 
     <div class="panel">
       <div class="ph"><h3>Utility Logs</h3><button class="btn sec" onclick="navigate('utility-logs')">Open Utility Logs →</button></div>
@@ -1514,6 +1695,335 @@ async function submitPmPlan(e, planId){
     : await sb.from("pm_plans").insert(payload);
   if(error){ errEl.textContent = error.message; return; }
   navigate("pm-plans");
+}
+
+/* ── Requisitions ───────────────────────────────────────────────── */
+function reqAgeChip(raisedAt, status){
+  if(status==="closed" || status==="cancelled") return `<span style="color:var(--muted)">—</span>`;
+  const d = ageDays(raisedAt);
+  const color = d>=7 ? "var(--danger)" : d>=3 ? "var(--amber)" : "var(--green)";
+  return `<span style="color:${color};font-weight:700">${d}d</span>`;
+}
+function reqItemsFraction(items){
+  const total = (items||[]).length;
+  const done = (items||[]).filter(i=>i.status==="received"||i.status==="cancelled").length;
+  return `${done}/${total}`;
+}
+
+async function renderRequisitions(){
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data, error } = await sb.from("requisitions")
+    .select("*, raiser:raised_by(full_name), requisition_items(id,status)")
+    .order("raised_at", {ascending:false});
+  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__reqCache = data||[];
+  document.getElementById("content").innerHTML = `
+    <div class="tabbar">
+      <button class="tabbtn ${reqTab==='all'?'active':''}" onclick="reqTab='all';renderReqBody()">All</button>
+      <button class="tabbtn ${reqTab==='store'?'active':''}" onclick="reqTab='store';renderReqBody()">Store Queue</button>
+    </div>
+    <div id="reqBody" style="padding-top:14px"></div>`;
+  renderReqBody();
+}
+
+function renderReqBody(){
+  const box = document.getElementById("reqBody");
+  if(!box) return;
+  const data = window.__reqCache||[];
+  let rows;
+  let heading;
+  if(reqTab==="store"){
+    rows = data.filter(r=>["open","partially_fulfilled"].includes(r.status)).sort((a,b)=>new Date(a.raised_at)-new Date(b.raised_at));
+    heading = `Store Queue — oldest first (${rows.length})`;
+  } else {
+    rows = data.slice();
+    heading = `Requisitions (${rows.length})`;
+  }
+  box.innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>${heading}</h3>${canRaiseRequisition()?`<button class="btn" onclick="navigate('requisitions-new')">+ New Requisition</button>`:''}</div>
+      <div class="pb">${rows.length ? `<table><thead><tr><th>Req #</th><th>Date</th><th>Raised By</th><th>Items</th><th>Status</th><th>Age</th></tr></thead><tbody>
+        ${rows.map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')">
+          <td>${esc(r.requisition_no)}</td>
+          <td>${fmtDateShort ? fmtDateShort(r.raised_at) : esc((r.raised_at||"").slice(0,10))}</td>
+          <td>${esc(r.raiser?.full_name||"—")}</td>
+          <td>${reqItemsFraction(r.requisition_items)}</td>
+          <td>${badge(r.status)}</td>
+          <td>${reqAgeChip(r.raised_at, r.status)}</td>
+        </tr>`).join("")}
+      </tbody></table>` : `<div class="empty">No requisitions${reqTab==='store'?' pending':''} yet.</div>`}</div>
+    </div>`;
+}
+
+let reqFormItems = [];
+let reqFormAssets = [];
+let reqFormWOs = [];
+
+async function renderRequisitionForm(){
+  if(!canRaiseRequisition()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to raise a requisition.</div>`; return; }
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const [{ data: assets }, { data: wos }] = await Promise.all([
+    sb.from("assets").select("id,asset_code,name").order("asset_code"),
+    sb.from("work_orders").select("id,wo_number,title").not("status","in","(closed,cancelled)").order("wo_number"),
+  ]);
+  reqFormAssets = assets||[];
+  reqFormWOs = wos||[];
+  reqFormItems = [{ code:"", description:"", unit:"", qty_required:"", job_no_remarks:"", asset_id:"", work_order_id:"" }];
+  document.getElementById("content").innerHTML = `
+    <form class="panel card" onsubmit="submitRequisition(event)">
+      <div class="ph"><h3>New Requisition</h3></div>
+      <div class="pb" style="padding:18px">
+        <div class="sub" style="margin-bottom:10px">The requisition number is assigned automatically once saved.</div>
+        <div class="frow3">
+          <div class="frow"><label>Date</label><input id="r_date" type="date" value="${todayStr()}"></div>
+          <div class="frow"><label>Order No. (optional)</label><input id="r_order_no"></div>
+          <div class="frow"><label>PSG Ref (optional)</label><input id="r_psg_ref"></div>
+        </div>
+        <div class="frow"><label>Pad/Slip No. (optional)</label><input id="r_pad_slip_no" placeholder="If this is being transcribed from a paper slip, its number"></div>
+
+        <h4 style="margin:16px 0 8px">Items</h4>
+        <div id="reqItemRows"></div>
+        <button class="btn sec" type="button" onclick="addReqItemRow()" style="margin-top:6px">+ Add Line</button>
+
+        <div class="ferr" id="r_err" style="margin-top:10px"></div>
+        <button class="btn" type="submit" style="margin-top:12px">Save Requisition</button>
+        <button class="btn sec" type="button" onclick="navigate('requisitions')" style="margin-left:8px">Cancel</button>
+      </div>
+    </form>`;
+  renderReqItemRows();
+}
+
+function reqItemRowHtml(it, i){
+  const assetOpts = `<option value="">—</option>${reqFormAssets.map(a=>`<option value="${a.id}" ${it.asset_id===a.id?'selected':''}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}`;
+  const woOpts = `<option value="">—</option>${reqFormWOs.map(w=>`<option value="${w.id}" ${it.work_order_id===w.id?'selected':''}>${esc(w.wo_number)} — ${esc(w.title)}</option>`).join("")}`;
+  return `
+    <div class="card" style="padding:12px 14px;margin-bottom:8px;background:var(--panel2);border:1px solid var(--line);border-radius:var(--r)">
+      <div class="frow3">
+        <div class="frow"><label>Code</label><input id="ri_code_${i}" value="${esc(it.code)}"></div>
+        <div class="frow" style="grid-column:span 2"><label>Material Description *</label><input id="ri_desc_${i}" value="${esc(it.description)}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>Unit</label><input id="ri_unit_${i}" value="${esc(it.unit)}" placeholder="e.g. pcs, ft, liters"></div>
+        <div class="frow"><label>Qty Required *</label><input id="ri_qty_${i}" type="number" step="0.01" min="0.01" value="${esc(it.qty_required)}"></div>
+        <div class="frow"><label>Remarks / Job No.</label><input id="ri_remarks_${i}" value="${esc(it.job_no_remarks)}"></div>
+      </div>
+      <div class="frow2">
+        <div class="frow"><label>Machine (optional)</label><select id="ri_asset_${i}">${assetOpts}</select></div>
+        <div class="frow"><label>Work Order (optional)</label><select id="ri_wo_${i}">${woOpts}</select></div>
+      </div>
+      ${reqFormItems.length>1?`<button class="btn danger sm" type="button" onclick="removeReqItemRow(${i})">Remove Line</button>`:''}
+    </div>`;
+}
+
+function renderReqItemRows(){
+  document.getElementById("reqItemRows").innerHTML = reqFormItems.map((it,i)=>reqItemRowHtml(it,i)).join("");
+}
+
+function captureReqItemRows(){
+  reqFormItems = reqFormItems.map((it,i)=>({
+    code: document.getElementById("ri_code_"+i)?.value.trim()||"",
+    description: document.getElementById("ri_desc_"+i)?.value.trim()||"",
+    unit: document.getElementById("ri_unit_"+i)?.value.trim()||"",
+    qty_required: document.getElementById("ri_qty_"+i)?.value||"",
+    job_no_remarks: document.getElementById("ri_remarks_"+i)?.value.trim()||"",
+    asset_id: document.getElementById("ri_asset_"+i)?.value||"",
+    work_order_id: document.getElementById("ri_wo_"+i)?.value||"",
+  }));
+}
+
+function addReqItemRow(){
+  captureReqItemRows();
+  reqFormItems.push({ code:"", description:"", unit:"", qty_required:"", job_no_remarks:"", asset_id:"", work_order_id:"" });
+  renderReqItemRows();
+}
+
+function removeReqItemRow(idx){
+  captureReqItemRows();
+  reqFormItems.splice(idx,1);
+  renderReqItemRows();
+}
+
+async function submitRequisition(e){
+  e.preventDefault();
+  captureReqItemRows();
+  const errEl = document.getElementById("r_err");
+  errEl.textContent = "";
+  const valid = reqFormItems.filter(it=>it.description && Number(it.qty_required)>0);
+  if(!valid.length){ errEl.textContent = "Add at least one line with a description and a quantity required."; return; }
+  const dateRaw = document.getElementById("r_date").value;
+  const payload = {
+    raised_by: session?.user?.id || null,
+    raised_at: dateRaw ? new Date(dateRaw+"T00:00:00").toISOString() : nowIso(),
+    order_no: document.getElementById("r_order_no").value.trim()||null,
+    psg_ref: document.getElementById("r_psg_ref").value.trim()||null,
+    pad_slip_no: document.getElementById("r_pad_slip_no").value.trim()||null,
+  };
+  const { data: req, error } = await sb.from("requisitions").insert(payload).select("id").single();
+  if(error){ errEl.textContent = error.message; return; }
+  const itemRows = valid.map((it,i)=>({
+    requisition_id: req.id, line_no: i+1,
+    code: it.code||null, description: it.description, unit: it.unit||null,
+    qty_required: Number(it.qty_required), job_no_remarks: it.job_no_remarks||null,
+    asset_id: it.asset_id||null, work_order_id: it.work_order_id||null,
+  }));
+  const { error: e2 } = await sb.from("requisition_items").insert(itemRows);
+  if(e2){ errEl.textContent = e2.message; return; }
+  navigate("requisition-detail", req.id);
+}
+
+async function renderRequisitionDetail(){
+  editingReqItemId = null;
+  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
+  const { data: req, error } = await sb.from("requisitions")
+    .select("*, raiser:raised_by(full_name)").eq("id", currentReqId).single();
+  if(error || !req){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error?.message||"Requisition not found.")}</div>`; return; }
+  const [{ data: items }, { data: log }] = await Promise.all([
+    sb.from("requisition_items").select("*, asset:asset_id(asset_code,name), wo:work_order_id(wo_number,title)").eq("requisition_id", currentReqId).order("line_no"),
+    sb.from("requisition_status_log").select("*, changer:changed_by(full_name)").eq("requisition_id", currentReqId).order("changed_at"),
+  ]);
+  const itemIds = (items||[]).map(i=>i.id);
+  const { data: receipts } = itemIds.length
+    ? await sb.from("requisition_receipts").select("*, receiver:received_by(full_name)").in("requisition_item_id", itemIds).order("received_at")
+    : { data: [] };
+  const receiptsByItem = {};
+  (receipts||[]).forEach(r=>{ (receiptsByItem[r.requisition_item_id] ||= []).push(r); });
+  window.__currentReqItems = items||[];
+
+  const canFulfill = canFulfillRequisitions();
+  const canClose = canFulfill || isManager();
+  const openish = ["open","partially_fulfilled"].includes(req.status);
+
+  document.getElementById("content").innerHTML = `
+    <div class="panel wo-detail">
+      <h2>${esc(req.requisition_no)}</h2>
+      <div class="sub">
+        Raised ${fmtDt(req.raised_at)} by ${esc(req.raiser?.full_name||"—")}
+        ${req.order_no?` · Order No. ${esc(req.order_no)}`:""}
+        ${req.psg_ref?` · PSG ${esc(req.psg_ref)}`:""}
+        ${req.pad_slip_no?` · Pad/Slip No. ${esc(req.pad_slip_no)}`:""}
+      </div>
+      <div>${badge(req.status)} ${openish?reqAgeChip(req.raised_at, req.status)+' old':''}</div>
+      ${req.close_reason?`<div class="sub" style="margin-top:6px">Closed: ${esc(req.close_reason)}</div>`:""}
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Items</h3>
+      <div id="reqItemsBox"></div>
+
+      <h3 style="font-size:13px;margin:18px 0 6px">Status log</h3>
+      <ul class="timeline">
+        ${(log||[]).map(l=>`<li class="done"><span class="tdot"></span><span class="tlabel">${esc((l.to_status||"").replace(/_/g," ")||"note")}</span><span class="tval">${esc(l.changer?.full_name||"system")} · ${esc(l.note||"")} · ${fmtDt(l.changed_at)}</span></li>`).join("") || '<li style="color:var(--muted)">No status changes yet.</li>'}
+      </ul>
+
+      <div class="frow" style="margin-top:14px"><label>Add note</label>
+        <div style="display:flex;gap:8px">
+          <input id="req_note" style="flex:1;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Add an accountability note (optional)">
+          <button class="btn sec" type="button" onclick="addRequisitionNote()">Add Note</button>
+        </div>
+      </div>
+
+      <div style="margin-top:14px">
+        ${openish && isManager() && req.status==='open' ? `<button class="btn danger" type="button" onclick="cancelRequisition()">Cancel Requisition</button>` : ''}
+        ${openish && canClose ? `<button class="btn sec" type="button" onclick="forceCloseRequisition()" style="margin-left:8px">Force Close</button>` : ''}
+        <button class="btn sec" type="button" onclick="navigate('requisitions')" style="margin-left:8px">Back</button>
+      </div>
+    </div>`;
+
+  window.__reqDetailState = { req, items: items||[], receiptsByItem, canFulfill, canClose, openish };
+  renderReqItemsBox(req, items||[], receiptsByItem, canFulfill, canClose, openish);
+}
+
+// Re-renders just the item table (e.g. to open/close the inline "Log Receipt"
+// form) without a full refetch/reload of the detail page.
+function rerenderReqItemsBox(){
+  const s = window.__reqDetailState;
+  if(!s) return;
+  renderReqItemsBox(s.req, s.items, s.receiptsByItem, s.canFulfill, s.canClose, s.openish);
+}
+
+function renderReqItemsBox(req, items, receiptsByItem, canFulfill, canClose, openish){
+  const box = document.getElementById("reqItemsBox");
+  if(!box) return;
+  box.innerHTML = `<table><thead><tr><th>#</th><th>Code</th><th>Description</th><th>Unit</th><th>Req.</th><th>Issued</th><th>Remaining</th><th>Status</th><th>Linked</th><th></th></tr></thead><tbody>
+    ${items.map(it=>{
+      const remaining = Math.max(0, Number(it.qty_required) - Number(it.qty_issued));
+      const canAct = canFulfill && openish && !["received","cancelled"].includes(it.status);
+      const row = `<tr>
+        <td>${it.line_no}</td><td>${esc(it.code||"—")}</td><td>${esc(it.description)}</td><td>${esc(it.unit||"—")}</td>
+        <td>${it.qty_required}</td><td>${it.qty_issued}</td><td>${remaining}</td>
+        <td>${badge(it.status)}</td>
+        <td>${[it.asset?`${esc(it.asset.asset_code)}`:"", it.wo?`${esc(it.wo.wo_number)}`:""].filter(Boolean).join(" / ")||"—"}</td>
+        <td style="white-space:nowrap">
+          ${canAct?`<button class="btn sec sm" onclick="openReceiptForm('${it.id}')">Log Receipt</button>`:''}
+          ${canClose && openish && it.status!=='cancelled' && it.status!=='received'?` <button class="btn danger sm" onclick="cancelReqItem('${it.id}')">Cancel</button>`:''}
+        </td>
+      </tr>`;
+      const receiptRows = (receiptsByItem[it.id]||[]).map(r=>`<tr><td colspan="10" style="background:#f8f9fa;font-size:12px;color:var(--muted);padding:4px 10px 4px 24px">↳ received ${r.quantity} by ${esc(r.receiver?.full_name||"—")} on ${fmtDt(r.received_at)}${r.grn_no?` · D/No. ${esc(r.grn_no)}`:""}${r.note?` · ${esc(r.note)}`:""}</td></tr>`).join("");
+      const formRow = editingReqItemId===it.id ? `<tr><td colspan="10" style="background:#f3f6f9;padding:12px 18px">
+        <div class="frow3">
+          <div class="frow"><label>Qty received</label><input id="rec_qty" type="number" step="0.01" min="0.01" value="${remaining||''}"></div>
+          <div class="frow"><label>D/No. (GRN, optional)</label><input id="rec_grn"></div>
+          <div class="frow"><label>Note (optional)</label><input id="rec_note"></div>
+        </div>
+        <button class="btn sm" type="button" onclick="logReceipt('${it.id}')">Save</button>
+        <button class="btn sec sm" type="button" onclick="editingReqItemId=null;rerenderReqItemsBox()">Cancel</button>
+      </td></tr>` : "";
+      return row + receiptRows + formRow;
+    }).join("")}
+  </tbody></table>`;
+}
+
+function openReceiptForm(itemId){
+  editingReqItemId = itemId;
+  rerenderReqItemsBox();
+}
+
+async function logReceipt(itemId){
+  const qty = Number(document.getElementById("rec_qty").value);
+  if(!qty || qty<=0){ alert("Enter a quantity."); return; }
+  const payload = {
+    requisition_item_id: itemId, quantity: qty,
+    grn_no: document.getElementById("rec_grn").value.trim()||null,
+    received_by: session?.user?.id||null,
+    note: document.getElementById("rec_note").value.trim()||null,
+  };
+  const { error } = await sb.from("requisition_receipts").insert(payload);
+  if(error){ alert(error.message); return; }
+  editingReqItemId = null;
+  navigate("requisition-detail", currentReqId);
+}
+
+async function cancelReqItem(itemId){
+  if(!confirm("Cancel this line item? It will no longer be counted as pending.")) return;
+  const { error } = await sb.from("requisition_items").update({ status:"cancelled" }).eq("id", itemId);
+  if(error){ alert(error.message); return; }
+  navigate("requisition-detail", currentReqId);
+}
+
+async function cancelRequisition(){
+  if(!confirm("Cancel this entire requisition? This cannot be undone.")) return;
+  const { data: cur } = await sb.from("requisitions").select("status").eq("id", currentReqId).single();
+  const { error } = await sb.from("requisitions").update({ status:"cancelled" }).eq("id", currentReqId);
+  if(error){ alert(error.message); return; }
+  await sb.from("requisition_status_log").insert({ requisition_id: currentReqId, from_status: cur?.status, to_status: "cancelled", changed_by: session?.user?.id||null });
+  navigate("requisitions");
+}
+
+async function forceCloseRequisition(){
+  const reason = prompt("Reason for closing this requisition (e.g. no longer needed, sourced another way)?");
+  if(reason===null) return;
+  const { data: cur } = await sb.from("requisitions").select("status").eq("id", currentReqId).single();
+  const { error } = await sb.from("requisitions").update({ status:"closed", close_reason: reason||null, closed_at: nowIso() }).eq("id", currentReqId);
+  if(error){ alert(error.message); return; }
+  await sb.from("requisition_status_log").insert({ requisition_id: currentReqId, from_status: cur?.status, to_status: "closed", changed_by: session?.user?.id||null, note: reason||null });
+  navigate("requisition-detail", currentReqId);
+}
+
+async function addRequisitionNote(){
+  const note = document.getElementById("req_note").value.trim();
+  if(!note) return;
+  const { data: cur } = await sb.from("requisitions").select("status").eq("id", currentReqId).single();
+  const { error } = await sb.from("requisition_status_log").insert({ requisition_id: currentReqId, from_status: cur?.status, to_status: cur?.status, changed_by: session?.user?.id||null, note });
+  if(error){ alert(error.message); return; }
+  navigate("requisition-detail", currentReqId);
 }
 
 /* ── Reports ────────────────────────────────────────────────────── */
