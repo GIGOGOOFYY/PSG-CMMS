@@ -173,6 +173,12 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   `v_utility_ke_monthly` / `v_utility_solar_monthly` to use a month's daily-computed total
   when one exists and fall back to this table otherwise — so Dec-26 onward keeps working
   automatically as the daily log fills in, with nothing more to add here.
+- `0022_manual_parts_used.sql` — drops the Inventory/Locations workflow in favor of manual part
+  entry: makes `work_order_parts.part_id` nullable and adds a `part_name` text column (with a
+  check that at least one of the two is set), so a part used on a work order can be typed in
+  without existing in a `spare_parts` catalog row. Does not drop `spare_parts`, `vendors`,
+  `locations`, or `stock_transactions` — those tables and any data in them are left untouched,
+  just unused by the app now.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -251,7 +257,9 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   `repair_completed_at` → `verified_at` → `production_restart_at` → `closed_at`) is what
   makes MTTR/MTTA/MTTD/MTBF/Availability computable without guessing.
 - **PM Plans** — calendar, meter, or production-cycle triggered preventive maintenance.
-- **Spare Parts / Vendors** — inventory with reorder levels.
+- **Parts used** — free-text log per work order (part name, quantity, unit cost); no inventory
+  catalog. The underlying `spare_parts` / `vendors` / `locations` tables from earlier migrations
+  still exist in the database (data preserved) but are no longer used by the app.
 
 ## App features
 
@@ -300,20 +308,11 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   plan's next due date. This is manual-trigger rather than a background cron job, since a
   static site has no server to run one — click it whenever you open the app, or make it part
   of a daily routine.
-- **Inventory** — Spare Parts (stock levels, reorder level highlighted in red when breached,
-  category, unit cost, preferred vendor, optional machine/asset it's used on) and Vendors, each
-  with add/edit forms (storekeeper/manager roles). From a work order's detail page, add a part
-  used — this decrements stock, records a `stock_transactions` entry, and rolls the cost into
-  the work order's `parts_cost`.
-  - CSV import/export columns: `part_code, name, category, unit, stock_quantity, reorder_level,
-    unit_cost, vendor, machine`. Import upserts by `part_code` (case-insensitive); unmatched
-    codes are inserted as new parts. `machine` is matched against an existing asset's code — an
-    unrecognized code is left blank rather than creating a new asset. A column you leave out of
-    the CSV is never touched on an update — only columns actually present can change an existing
-    part, so a partial CSV (e.g. just `part_code, name, reorder_level`) can't accidentally zero
-    out another part's stock or cost.
-- **Locations** — functional-location hierarchy (SAP-PM style, independent of the physical
-  asset so swapping equipment in/out of a location keeps its history), with parent/child nesting.
+- **Parts used (manual)** — on a work order's detail page, "Parts used" is a free-text log: type
+  the part name, quantity, and optional unit cost (no inventory catalog to pick from). It rolls
+  the cost into the work order's `parts_cost`, same as before. There is no Inventory module
+  (Spare Parts / Reorder Planning / Vendors) or Locations page — removed in favor of manual entry;
+  see migration `0022_manual_parts_used.sql`.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
   count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
   Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are

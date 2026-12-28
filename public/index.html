@@ -212,19 +212,16 @@ const WO_STEPS = [
 ];
 let currentWoCache = null;
 let editingWoTimeField = null;
-let invTab = "parts";
 let utilTab = "air";
 let pmTab = "pending";
 
 /* ── Role-based access ─────────────────────────────────────────── */
 const MANAGER_ROLES = ["super_admin","management","maintenance_manager","maintenance_supervisor"];
 const ADMIN_ROLES = ["super_admin","management"];
-const STORE_ROLES = ["storekeeper"].concat(MANAGER_ROLES);
 const UTILITY_LOG_ROLES = ["utility_technician"].concat(MANAGER_ROLES);
 function canLogUtility(){ return profile && UTILITY_LOG_ROLES.includes(profile.role); }
 function isManager(){ return profile && MANAGER_ROLES.includes(profile.role); }
 function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
-function canManageInventory(){ return profile && STORE_ROLES.includes(profile.role); }
 
 /* ── Sidebar toggle (mobile) ────────────────────────────────────── */
 function toggleSidebar(force){
@@ -336,8 +333,6 @@ function NAV(){
     {id:"assets", label:"Assets"},
     {id:"work-orders", label:"Work Orders"},
     {id:"pm-plans", label:"PM Plans"},
-    {id:"inventory", label:"Inventory"},
-    {id:"locations", label:"Locations"},
   ];
   n.push({id:"utility-logs", label:"Utility Logs"});
   n.push({id:"reports", label:"Reports"});
@@ -349,7 +344,6 @@ const PAGE_TITLES = {
   "assets-new":"Add Asset","assets-edit":"Edit Asset","asset-detail":"Asset Detail",
   "work-orders-new":"Report Breakdown","wo-detail":"Work Order",
   "pm-plans-new":"New PM Plan","pm-plans-edit":"Edit PM Plan",
-  "locations-new":"New Location","locations-edit":"Edit Location",
 };
 
 function renderSidebar(){
@@ -378,13 +372,9 @@ function navigate(r, param){
   else if(r==="pm-plans") renderPmPlans();
   else if(r==="pm-plans-new") renderPmPlanForm(null);
   else if(r==="pm-plans-edit") renderPmPlanForm(currentPmId);
-  else if(r==="inventory") renderInventory();
   else if(r==="utility-logs") renderUtilityLogs();
   else if(r==="reports") renderReports();
   else if(r==="statistics") renderStatistics();
-  else if(r==="locations") renderLocations();
-  else if(r==="locations-new") renderLocationForm(null);
-  else if(r==="locations-edit") renderLocationForm(param);
   else if(r==="admin-users") renderAdminUsers();
 }
 
@@ -1065,11 +1055,10 @@ async function logStatus(woId, fromStatus, toStatus, note){
 
 async function renderWoDetail(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: wo, error }, { data: techs }, { data: parts }, { data: usedParts }, { data: laborRows }, { data: crafts }, { data: contractors }] = await Promise.all([
+  const [{ data: wo, error }, { data: techs }, { data: usedParts }, { data: laborRows }, { data: crafts }, { data: contractors }] = await Promise.all([
     sb.from("work_orders").select("*, assets(name,asset_code), reporter:reported_by(full_name), assignee:assigned_to(full_name), assigned_contractor:assigned_contractor_id(full_name)").eq("id", currentWoId).single(),
     sb.from("profiles").select("id,full_name,role,craft_id").eq("is_active", true).order("full_name"),
-    sb.from("spare_parts").select("id,part_code,name,stock_quantity,unit_cost").order("name"),
-    sb.from("work_order_parts").select("id,quantity,unit_cost_at_time,spare_parts(name,part_code)").eq("work_order_id", currentWoId),
+    sb.from("work_order_parts").select("id,part_name,quantity,unit_cost_at_time").eq("work_order_id", currentWoId).order("created_at"),
     sb.from("work_order_labor").select("id,hours,hourly_rate,cost,note,logged_at,technician:technician_id(full_name),contractor:contractor_id(full_name)").eq("work_order_id", currentWoId).order("logged_at"),
     sb.from("crafts").select("id,name").order("name"),
     sb.from("technicians").select("id,full_name,hourly_rate").eq("is_active", true).order("full_name"),
@@ -1084,7 +1073,6 @@ async function renderWoDetail(){
   const laborTechOptions =
     `<optgroup label="Staff">${assignableStaff.map(t=>`<option value="p:${t.id}">${esc(t.full_name)}</option>`).join("")}</optgroup>` +
     `<optgroup label="Technician">${(contractors||[]).map(t=>`<option value="t:${t.id}" data-rate="${t.hourly_rate||0}">${esc(t.full_name)}</option>`).join("")}</optgroup>`;
-  const partOptions = (parts||[]).map(p=>`<option value="${p.id}">${esc(p.part_code)} — ${esc(p.name)} (${p.stock_quantity} in stock)</option>`).join("");
   const laborTotalHours = (laborRows||[]).reduce((s,l)=>s+Number(l.hours||0),0);
   const laborTotalCost = (laborRows||[]).reduce((s,l)=>s+Number(l.cost||0),0);
 
@@ -1110,12 +1098,17 @@ async function renderWoDetail(){
       <div class="actionbar" id="woActions"></div>
 
       <h3 style="font-size:13px;margin:18px 0 6px">Parts used</h3>
+      <div class="sub" style="margin:-4px 0 6px">Type in the part that was used — there's no inventory catalog to pick from.</div>
       <div class="frow2">
-        <select id="wd_part">${partOptions || '<option value="">No parts in inventory yet</option>'}</select>
-        <div style="display:flex;gap:8px"><input id="wd_part_qty" type="number" min="0.01" step="0.01" value="1" style="width:90px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px"><button class="btn sec" type="button" onclick="consumePart()" ${canManageInventory()?"":"disabled"}>Add Part</button></div>
+        <input id="wd_part_name" placeholder="Part name / description" style="padding:8px;border:1.5px solid #c7cfd6;border-radius:6px">
+        <div style="display:flex;gap:8px">
+          <input id="wd_part_qty" type="number" min="0.01" step="0.01" value="1" style="width:80px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Qty">
+          <input id="wd_part_cost" type="number" min="0" step="0.01" style="width:100px;padding:8px;border:1.5px solid #c7cfd6;border-radius:6px" placeholder="Unit cost">
+          <button class="btn sec" type="button" onclick="addPartUsed()">Add Part</button>
+        </div>
       </div>
-      <table style="margin-top:8px"><thead><tr><th>Part</th><th>Qty</th><th>Unit Cost</th></tr></thead><tbody>
-        ${(usedParts||[]).map(p=>`<tr><td>${esc(p.spare_parts?.part_code)} — ${esc(p.spare_parts?.name)}</td><td>${p.quantity}</td><td>${fmtMoney(p.unit_cost_at_time)}</td></tr>`).join("") || '<tr><td colspan="3" style="color:var(--muted)">No parts recorded yet.</td></tr>'}
+      <table style="margin-top:8px"><thead><tr><th>Part</th><th>Qty</th><th>Unit Cost</th><th></th></tr></thead><tbody>
+        ${(usedParts||[]).map(p=>`<tr><td>${esc(p.part_name||"—")}</td><td>${p.quantity}</td><td>${fmtMoney(p.unit_cost_at_time)}</td><td>${isManager()?`<button class="btn sec sm" onclick="removePartUsed('${p.id}')">Remove</button>`:''}</td></tr>`).join("") || '<tr><td colspan="4" style="color:var(--muted)">No parts recorded yet.</td></tr>'}
       </tbody></table>
 
       <h3 style="font-size:13px;margin:18px 0 6px">Labor (per technician)</h3>
@@ -1286,18 +1279,28 @@ async function assignTech(){
   navigate("wo-detail", currentWoId);
 }
 
-async function consumePart(){
-  const partId = document.getElementById("wd_part").value;
+async function addPartUsed(){
+  const name = document.getElementById("wd_part_name").value.trim();
   const qty = Number(document.getElementById("wd_part_qty").value);
-  if(!partId || !qty || qty<=0) return;
-  const { data: part, error: pErr } = await sb.from("spare_parts").select("*").eq("id", partId).single();
-  if(pErr || !part){ alert(pErr?.message||"Part not found"); return; }
-  const { error: e1 } = await sb.from("work_order_parts").insert({ work_order_id: currentWoId, part_id: partId, quantity: qty, unit_cost_at_time: part.unit_cost||0 });
+  const cost = Number(document.getElementById("wd_part_cost").value)||0;
+  if(!name){ alert("Enter the part name."); return; }
+  if(!qty || qty<=0){ alert("Enter a quantity."); return; }
+  const { error: e1 } = await sb.from("work_order_parts").insert({ work_order_id: currentWoId, part_name: name, quantity: qty, unit_cost_at_time: cost });
   if(e1){ alert(e1.message); return; }
-  await sb.from("spare_parts").update({ stock_quantity: Number(part.stock_quantity||0) - qty }).eq("id", partId);
-  await sb.from("stock_transactions").insert({ part_id: partId, txn_type:"issue", quantity: -qty, reference_work_order_id: currentWoId, created_by: session?.user?.id||null });
   const { data: wo } = await sb.from("work_orders").select("parts_cost").eq("id", currentWoId).single();
-  await sb.from("work_orders").update({ parts_cost: Number(wo?.parts_cost||0) + qty*Number(part.unit_cost||0) }).eq("id", currentWoId);
+  await sb.from("work_orders").update({ parts_cost: Number(wo?.parts_cost||0) + qty*cost }).eq("id", currentWoId);
+  navigate("wo-detail", currentWoId);
+}
+
+async function removePartUsed(id){
+  const { data: row } = await sb.from("work_order_parts").select("quantity,unit_cost_at_time").eq("id", id).single();
+  const { error } = await sb.from("work_order_parts").delete().eq("id", id);
+  if(error){ alert(error.message); return; }
+  if(row){
+    const lineTotal = Number(row.quantity||0)*Number(row.unit_cost_at_time||0);
+    const { data: wo } = await sb.from("work_orders").select("parts_cost").eq("id", currentWoId).single();
+    await sb.from("work_orders").update({ parts_cost: Math.max(0, Number(wo?.parts_cost||0) - lineTotal) }).eq("id", currentWoId);
+  }
   navigate("wo-detail", currentWoId);
 }
 
@@ -1513,471 +1516,11 @@ async function submitPmPlan(e, planId){
   navigate("pm-plans");
 }
 
-/* ── Inventory: Spare Parts + Vendors ───────────────────────────── */
-async function renderInventory(){
-  document.getElementById("content").innerHTML = `
-    <div class="tabbar">
-      <button class="tabbtn ${invTab==='parts'?'active':''}" onclick="invTab='parts';renderInventory()">Spare Parts</button>
-      <button class="tabbtn ${invTab==='reorder'?'active':''}" onclick="invTab='reorder';renderInventory()">Reorder Planning (EOQ/ROP)</button>
-      <button class="tabbtn ${invTab==='vendors'?'active':''}" onclick="invTab='vendors';renderInventory()">Vendors</button>
-    </div>
-    <div id="invBody" style="padding-top:14px"><div class="empty">Loading…</div></div>`;
-  if(invTab==="parts") await renderSpareParts();
-  else if(invTab==="reorder") await renderReorderPlanning();
-  else await renderVendors();
-}
-async function renderReorderPlanning(){
-  const { data, error } = await sb.from("v_spare_parts_eoq").select("*").order("part_code");
-  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
-  const canWrite = canManageInventory();
-  document.getElementById("invBody").innerHTML = `
-    <div class="panel">
-      <div class="ph"><h3>Reorder Planning (${(data||[]).length})</h3></div>
-      <div class="sub" style="padding:10px 18px 0">
-        EOQ (order size) and ROP (reorder point) are calculated from actual issue history —
-        parts with no usage yet show "—" until there's data. Ordering cost, holding %, lead
-        time and safety days are per-part inputs you can tune below.
-      </div>
-      <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr>
-          <th>Part</th><th>Stock</th><th>Avg Daily Use</th><th>EOQ</th><th>Calc. ROP</th>
-          <th>Order Cost</th><th>Holding %/yr</th><th>Lead Days</th><th>Safety Days</th><th></th>
-        </tr></thead><tbody>
-          ${data.map(p=>`<tr>
-            <td>${esc(p.part_code)} — ${esc(p.name)}</td>
-            <td>${p.stock_quantity}</td>
-            <td>${p.avg_daily_usage!=null?Number(p.avg_daily_usage).toFixed(2):"—"}</td>
-            <td><b>${p.eoq!=null?Number(p.eoq).toFixed(0):"—"}</b></td>
-            <td><b>${p.calculated_rop!=null?Number(p.calculated_rop).toFixed(0):"—"}</b></td>
-            <td><input type="number" step="0.01" value="${p.ordering_cost||0}" style="width:70px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','ordering_cost',this.value)"></td>
-            <td><input type="number" step="0.01" value="${p.holding_cost_pct||0}" style="width:60px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','holding_cost_pct',this.value)"></td>
-            <td><input type="number" step="1" value="${p.lead_time_days||0}" style="width:55px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','lead_time_days',this.value)"></td>
-            <td><input type="number" step="1" value="${p.safety_stock_days||0}" style="width:55px" ${canWrite?'':'disabled'} onchange="updatePartEoqField('${p.part_id}','safety_stock_days',this.value)"></td>
-            <td>${canWrite && p.calculated_rop!=null?`<button class="btn sec sm" onclick="applyRopToReorderLevel('${p.part_id}', ${Number(p.calculated_rop).toFixed(0)})">Use as Reorder Level</button>`:''}</td>
-          </tr>`).join("")}
-        </tbody></table>` : `<div class="empty">No spare parts yet.</div>`}
-      </div>
-    </div>`;
-}
-async function updatePartEoqField(partId, field, value){
-  const { error } = await sb.from("spare_parts").update({ [field]: Number(value)||0 }).eq("id", partId);
-  if(error){ alert(error.message); return; }
-  renderReorderPlanning();
-}
-async function applyRopToReorderLevel(partId, ropValue){
-  const { error } = await sb.from("spare_parts").update({ reorder_level: ropValue }).eq("id", partId);
-  if(error){ alert(error.message); return; }
-  renderReorderPlanning();
-}
-
-let editingPartId = null;
-let invVendorsCache = [];
-let invAssetsCache = [];
-
-async function renderSpareParts(){
-  const [{ data, error }, { data: vendors }, { data: assets }] = await Promise.all([
-    sb.from("spare_parts").select("*, vendors(name), assets(asset_code,name)").order("name"),
-    sb.from("vendors").select("id,name").order("name"),
-    sb.from("assets").select("id,asset_code,name").order("asset_code"),
-  ]);
-  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
-  window.__invParts = data||[];
-  invVendorsCache = vendors||[];
-  invAssetsCache = assets||[];
-  editingPartId = null;
-  const canWrite = canManageInventory();
-  const canDelete = isAdmin();
-  document.getElementById("invBody").innerHTML = `
-    <div class="panel">
-      <div class="ph"><h3>Spare Parts (${(data||[]).length})</h3>
-        <div style="display:flex;gap:8px;flex-wrap:wrap">
-          ${canWrite?`<button class="btn sec" onclick="exportSparePartsCsv()">Export CSV</button>`:''}
-          ${canWrite?`<button class="btn sec" onclick="document.getElementById('sp_import_file').click()">Import CSV</button>
-            <input type="file" id="sp_import_file" accept=".csv" style="display:none" onchange="importSparePartsFile(this)">`:''}
-          ${canDelete && (data||[]).length ? `<button class="btn danger" onclick="deleteAllSpareParts()">Delete All (${data.length})</button>`:''}
-          ${canWrite?`<button class="btn" onclick="showAddPartForm()">+ Add Part</button>`:''}
-        </div>
-      </div>
-      <div class="sub" style="padding:0 18px 10px">Import/Export CSV columns: part_code, name, category, unit, stock_quantity, reorder_level, unit_cost, vendor, machine. Importing matches existing parts by part_code (updates them) and creates new rows for unmatched codes. A column left out of the CSV is never touched on an update — only columns you actually include can change a part. "machine" is matched by asset code — a code that doesn't exist yet is left blank rather than creating a new asset.</div>
-      <div class="pb" id="partFormBox"></div>
-      <div class="pb" id="sparePartsTableBox"></div>
-    </div>`;
-  renderSparePartsTable();
-}
-
-function renderSparePartsTable(){
-  const box = document.getElementById("sparePartsTableBox");
-  if(!box) return;
-  const data = window.__invParts||[];
-  const canWrite = canManageInventory();
-  const canDelete = isAdmin();
-  if(!data.length){ box.innerHTML = `<div class="empty">No spare parts yet.</div>`; return; }
-  box.innerHTML = `<table><thead><tr><th>Code</th><th>Name</th><th>Category</th><th>Machine</th><th>Stock</th><th>Reorder Level</th><th>Unit Cost</th><th>Vendor</th><th></th></tr></thead><tbody>
-      ${data.map(p=>{
-        const row = `<tr ${Number(p.stock_quantity)<=Number(p.reorder_level||0)?'style="background:#fde8e8"':''}><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${esc(p.category||"—")}</td><td>${p.assets?`${esc(p.assets.asset_code)} — ${esc(p.assets.name)}`:"—"}</td><td>${p.stock_quantity} ${esc(p.unit||'')}</td><td>${p.reorder_level||0}</td><td>${fmtMoney(p.unit_cost)}</td><td>${esc(p.vendors?.name||"—")}</td><td style="white-space:nowrap">${canWrite?`<button class="btn sec sm" onclick="editSparePart('${p.id}')">Edit</button>`:''} ${canDelete?`<button class="btn danger sm" onclick="deleteSparePart('${p.id}','${esc(p.part_code).replace(/'/g,"&#39;")}')">Delete</button>`:''}</td></tr>`;
-        if(p.id !== editingPartId) return row;
-        return row + `<tr><td colspan="9" style="background:#f3f6f9;padding:14px 18px">
-          <form onsubmit="submitPartForm(event, '${p.id}')">
-            <h4 style="margin:0 0 10px">Edit Part — ${esc(p.part_code)}</h4>
-            ${partFormFields(p)}
-            <div class="ferr" id="sp_err"></div>
-            <div style="display:flex;gap:8px;margin-top:8px">
-              <button class="btn" type="submit">Save Part</button>
-              <button class="btn sec" type="button" onclick="cancelPartEdit()">Cancel</button>
-            </div>
-          </form>
-        </td></tr>`;
-      }).join("")}
-    </tbody></table>`;
-}
-
-function csvEscape(v){
-  v = String(v ?? "");
-  return /[",\r\n]/.test(v) ? '"'+v.replace(/"/g,'""')+'"' : v;
-}
-function downloadTextFile(content, filename, type){
-  const blob = new Blob([content], {type});
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url; a.download = filename; document.body.appendChild(a); a.click();
-  a.remove(); URL.revokeObjectURL(url);
-}
-function parseCsv(text){
-  const rows = []; let row = [], field = "", inQuotes = false;
-  for(let i=0;i<text.length;i++){
-    const c = text[i];
-    if(inQuotes){
-      if(c==='"'){ if(text[i+1]==='"'){ field+='"'; i++; } else inQuotes=false; }
-      else field += c;
-    } else {
-      if(c==='"') inQuotes = true;
-      else if(c===','){ row.push(field); field=""; }
-      else if(c==='\n'){ row.push(field); rows.push(row); row=[]; field=""; }
-      else if(c==='\r'){ /* skip */ }
-      else field += c;
-    }
-  }
-  if(field.length || row.length){ row.push(field); rows.push(row); }
-  return rows.filter(r=>!(r.length===1 && r[0].trim()===""));
-}
-
-function exportSparePartsCsv(){
-  const data = window.__invParts||[];
-  const header = ["part_code","name","category","unit","stock_quantity","reorder_level","unit_cost","vendor","machine"];
-  const rows = data.map(p=>[p.part_code,p.name,p.category||"",p.unit||"",p.stock_quantity,p.reorder_level||0,p.unit_cost||0,p.vendors?.name||"",p.assets?.asset_code||""]);
-  const csv = [header,...rows].map(r=>r.map(csvEscape).join(",")).join("\r\n");
-  downloadTextFile(csv, "spare_parts.csv", "text/csv;charset=utf-8");
-}
-
-async function importSparePartsFile(input){
-  const file = input.files[0];
-  if(!file) return;
-  const text = await file.text();
-  const rows = parseCsv(text);
-  if(!rows.length){ alert("Empty file."); input.value=""; return; }
-  const header = rows[0].map(h=>h.trim().toLowerCase());
-  const idx = name => header.indexOf(name);
-  const iCode = idx("part_code"), iName = idx("name");
-  if(iCode===-1 || iName===-1){ alert("CSV must have at least part_code and name columns."); input.value=""; return; }
-  const iUnit = idx("unit"), iStock = idx("stock_quantity"), iReorder = idx("reorder_level"), iCost = idx("unit_cost"), iVendor = idx("vendor"), iCategory = idx("category"), iMachine = idx("machine");
-  const { data: existing } = await sb.from("spare_parts").select("id,part_code");
-  const byCode = {};
-  (existing||[]).forEach(p=>byCode[p.part_code.toLowerCase()] = p.id);
-  const { data: vendors } = await sb.from("vendors").select("id,name");
-  const vendorCache = (vendors||[]).slice();
-  async function resolveVendorByName(name){
-    name = (name||"").trim();
-    if(!name) return null;
-    const hit = vendorCache.find(v=>v.name.toLowerCase()===name.toLowerCase());
-    if(hit) return hit.id;
-    const { data, error } = await sb.from("vendors").insert({ name }).select("id").single();
-    if(error) return null;
-    vendorCache.push({id:data.id, name});
-    return data.id;
-  }
-  const { data: assetsForImport } = iMachine>-1 ? await sb.from("assets").select("id,asset_code") : { data: [] };
-  const assetByCode = {};
-  (assetsForImport||[]).forEach(a=>assetByCode[a.asset_code.toLowerCase()] = a.id);
-  let created=0, updated=0, failed=0;
-  for(let r=1;r<rows.length;r++){
-    const row = rows[r];
-    if(!row.length) continue;
-    const code = (row[iCode]||"").trim();
-    const name = (row[iName]||"").trim();
-    if(!code || !name) continue;
-    const existingId = byCode[code.toLowerCase()];
-    // A column left out of the CSV must never clobber a part's existing data on update —
-    // only set a field here if its column is actually present. New parts (insert) still
-    // get safe defaults for anything the CSV omitted.
-    const payload = { part_code: code, name };
-    if(iUnit>-1) payload.unit = (row[iUnit]||"").trim() || "pcs";
-    else if(!existingId) payload.unit = "pcs";
-    if(iStock>-1) payload.stock_quantity = Number(row[iStock])||0;
-    else if(!existingId) payload.stock_quantity = 0;
-    if(iReorder>-1) payload.reorder_level = Number(row[iReorder])||0;
-    else if(!existingId) payload.reorder_level = 0;
-    if(iCost>-1) payload.unit_cost = Number(row[iCost])||0;
-    else if(!existingId) payload.unit_cost = 0;
-    if(iCategory>-1) payload.category = (row[iCategory]||"").trim();
-    if(iVendor>-1) payload.preferred_vendor_id = await resolveVendorByName(row[iVendor]);
-    if(iMachine>-1){
-      const mCode = (row[iMachine]||"").trim();
-      payload.asset_id = mCode ? (assetByCode[mCode.toLowerCase()] || null) : null;
-    }
-    let err;
-    if(existingId){
-      const { error } = await sb.from("spare_parts").update(payload).eq("id", existingId);
-      err = error; if(!error) updated++;
-    } else {
-      const { data, error } = await sb.from("spare_parts").insert(payload).select("id").single();
-      err = error; if(!error){ created++; byCode[code.toLowerCase()] = data.id; }
-    }
-    if(err) failed++;
-  }
-  input.value = "";
-  alert(`Import done. Created ${created}, updated ${updated}${failed?`, ${failed} failed`:""}.`);
-  renderInventory();
-}
-
-async function deleteSparePart(id, code){
-  if(!isAdmin()) return;
-  if(!confirm(`Delete part "${code}"? This cannot be undone.`)) return;
-  const { error } = await sb.from("spare_parts").delete().eq("id", id);
-  if(error){
-    if(/foreign key|violates/i.test(error.message)) alert(`Can't delete "${code}" — it has usage history on a work order. Set its stock to 0 instead if you want to retire it.`);
-    else alert(error.message);
-    return;
-  }
-  renderInventory();
-}
-
-async function deleteAllSpareParts(){
-  if(!isAdmin()) return;
-  const parts = window.__invParts||[];
-  if(!parts.length) return;
-  if(!confirm(`Delete all ${parts.length} spare part(s)? Parts with usage history on a work order will be skipped. This cannot be undone.`)) return;
-  let deleted=0, skipped=0;
-  for(const p of parts){
-    const { error } = await sb.from("spare_parts").delete().eq("id", p.id);
-    if(error) skipped++; else deleted++;
-  }
-  alert(`Deleted ${deleted} part(s).${skipped?` ${skipped} skipped (in use on a work order).`:""}`);
-  renderInventory();
-}
-
-// Shared field markup for both the "+ Add Part" form (top of page) and the inline
-// "Edit" form that opens directly under the row being edited. `part` is null when adding.
-function partFormFields(part){
-  const editing = !!part;
-  const vendors = invVendorsCache, assets = invAssetsCache;
-  return `
-      <div class="frow3">
-        <div class="frow"><label>Part Code *</label><input id="sp_code" required value="${editing?esc(part.part_code):''}"></div>
-        <div class="frow"><label>Name *</label><input id="sp_name" required value="${editing?esc(part.name):''}"></div>
-        <div class="frow"><label>Category</label><input id="sp_category" value="${editing?esc(part.category||''):''}"></div>
-      </div>
-      <div class="frow3">
-        <div class="frow"><label>Unit</label><input id="sp_unit" value="${editing?esc(part.unit||'pcs'):'pcs'}"></div>
-        <div class="frow"><label>${editing?'Stock':'Opening Stock'}</label><input id="sp_stock" type="number" step="0.01" value="${editing?part.stock_quantity:0}"></div>
-        <div class="frow"><label>Reorder Level</label><input id="sp_reorder" type="number" step="0.01" value="${editing?(part.reorder_level||0):0}"></div>
-      </div>
-      <div class="frow3">
-        <div class="frow"><label>Unit Cost</label><input id="sp_cost" type="number" step="0.01" value="${editing?(part.unit_cost||0):0}"></div>
-        <div class="frow"><label>Vendor</label><select id="sp_vendor"><option value="">—</option>${(vendors||[]).map(v=>`<option value="${v.id}" ${editing&&part.preferred_vendor_id===v.id?'selected':''}>${esc(v.name)}</option>`).join("")}</select></div>
-        <div class="frow"><label>Machine</label><select id="sp_asset"><option value="">— Not tied to a specific machine —</option>${(assets||[]).map(a=>`<option value="${a.id}" ${editing&&part.asset_id===a.id?'selected':''}>${esc(a.asset_code)} — ${esc(a.name)}</option>`).join("")}</select></div>
-      </div>`;
-}
-
-function showAddPartForm(){
-  editingPartId = null;
-  renderSparePartsTable();
-  document.getElementById("partFormBox").innerHTML = `
-    <form class="card" style="padding:14px 18px" onsubmit="submitPartForm(event, null)">
-      ${partFormFields(null)}
-      <div class="ferr" id="sp_err"></div>
-      <div style="display:flex;gap:8px">
-        <button class="btn" type="submit">Save Part</button>
-        <button class="btn sec" type="button" onclick="document.getElementById('partFormBox').innerHTML=''">Cancel</button>
-      </div>
-    </form>`;
-}
-
-// Edit opens inline, directly under the clicked row, instead of scrolling up to a form
-// at the top of the page.
-function editSparePart(id){
-  document.getElementById("partFormBox").innerHTML = "";
-  editingPartId = id;
-  renderSparePartsTable();
-}
-
-function cancelPartEdit(){
-  editingPartId = null;
-  renderSparePartsTable();
-}
-
-async function submitPartForm(e, partId){
-  e.preventDefault();
-  const errEl = document.getElementById("sp_err");
-  const payload = {
-    part_code: document.getElementById("sp_code").value.trim(),
-    name: document.getElementById("sp_name").value.trim(),
-    category: document.getElementById("sp_category").value.trim()||null,
-    unit: document.getElementById("sp_unit").value.trim()||"pcs",
-    stock_quantity: Number(document.getElementById("sp_stock").value)||0,
-    reorder_level: Number(document.getElementById("sp_reorder").value)||0,
-    unit_cost: Number(document.getElementById("sp_cost").value)||0,
-    preferred_vendor_id: document.getElementById("sp_vendor").value||null,
-    asset_id: document.getElementById("sp_asset").value||null,
-  };
-  const { error } = partId
-    ? await sb.from("spare_parts").update(payload).eq("id", partId)
-    : await sb.from("spare_parts").insert(payload);
-  if(error){ errEl.textContent = error.message; return; }
-  // Saving closes whichever form was open (top Add form or the inline Edit row).
-  editingPartId = null;
-  document.getElementById("partFormBox").innerHTML = "";
-  // Refresh the Spare Parts panel in place (not renderInventory(), which briefly
-  // shows a short "Loading…" placeholder for the whole tab — that shrinks the
-  // page and makes the browser clamp scroll back to the top before it regrows).
-  renderSpareParts();
-}
-
-async function renderVendors(){
-  const { data, error } = await sb.from("vendors").select("*").order("name");
-  if(error){ document.getElementById("invBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
-  const canWrite = isManager();
-  window.__vendorsCache = data||[];
-  document.getElementById("invBody").innerHTML = `
-    <div class="panel">
-      <div class="ph"><h3>Vendors (${(data||[]).length})</h3>${canWrite?`<button class="btn" onclick="showAddVendorForm()">+ Add Vendor</button>`:''}</div>
-      <div class="pb" id="vendorFormBox"></div>
-      <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Name</th><th>Contact</th><th>Phone</th><th>Email</th>${canWrite?'<th></th>':''}</tr></thead><tbody>
-          ${data.map(v=>`<tr><td>${esc(v.name)}</td><td>${esc(v.contact_name||"—")}</td><td>${esc(v.phone||"—")}</td><td>${esc(v.email||"—")}</td>${canWrite?`<td style="white-space:nowrap"><button class="btn sec sm" onclick="editVendor('${v.id}')">Edit</button> <button class="btn danger sm" onclick="deleteVendor('${v.id}','${esc(v.name).replace(/'/g,"&#39;")}')">Delete</button></td>`:''}</tr>`).join("")}
-        </tbody></table>` : `<div class="empty">No vendors yet.</div>`}
-      </div>
-    </div>`;
-}
-
-function showAddVendorForm(){ showVendorForm(null); }
-
-function editVendor(id){
-  const v = (window.__vendorsCache||[]).find(x=>x.id===id);
-  if(v) showVendorForm(v);
-}
-
-function showVendorForm(vendor){
-  const editing = !!vendor;
-  document.getElementById("vendorFormBox").innerHTML = `
-    <form class="card" style="padding:14px 18px" onsubmit="submitVendorForm(event, ${editing?`'${vendor.id}'`:'null'})">
-      ${editing?`<h4 style="margin:0 0 10px">Edit Vendor — ${esc(vendor.name)}</h4>`:''}
-      <div class="frow2">
-        <div class="frow"><label>Vendor Name *</label><input id="v_name" required value="${editing?esc(vendor.name):''}"></div>
-        <div class="frow"><label>Contact Name</label><input id="v_contact" value="${editing?esc(vendor.contact_name||''):''}"></div>
-      </div>
-      <div class="frow2">
-        <div class="frow"><label>Phone</label><input id="v_phone" value="${editing?esc(vendor.phone||''):''}"></div>
-        <div class="frow"><label>Email</label><input id="v_email" type="email" value="${editing?esc(vendor.email||''):''}"></div>
-      </div>
-      <div class="frow"><label>Address</label><input id="v_address" value="${editing?esc(vendor.address||''):''}"></div>
-      <div class="ferr" id="v_err"></div>
-      <div style="display:flex;gap:8px">
-        <button class="btn" type="submit">Save Vendor</button>
-        ${editing?`<button class="btn sec" type="button" onclick="document.getElementById('vendorFormBox').innerHTML=''">Cancel</button>`:''}
-      </div>
-    </form>`;
-}
-
-async function submitVendorForm(e, vendorId){
-  e.preventDefault();
-  const errEl = document.getElementById("v_err");
-  const payload = {
-    name: document.getElementById("v_name").value.trim(),
-    contact_name: document.getElementById("v_contact").value.trim()||null,
-    phone: document.getElementById("v_phone").value.trim()||null,
-    email: document.getElementById("v_email").value.trim()||null,
-    address: document.getElementById("v_address").value.trim()||null,
-  };
-  const { error } = vendorId
-    ? await sb.from("vendors").update(payload).eq("id", vendorId)
-    : await sb.from("vendors").insert(payload);
-  if(error){ errEl.textContent = error.message; return; }
-  document.getElementById("vendorFormBox").innerHTML = "";
-  renderVendors();
-}
-
-async function deleteVendor(id, name){
-  if(!confirm(`Delete vendor "${name}"? Any spare parts using this vendor will keep their other details but show no vendor. This cannot be undone.`)) return;
-  const { error } = await sb.from("vendors").delete().eq("id", id);
-  if(error){ alert(error.message); return; }
-  renderVendors();
-}
-
-/* ── Locations ──────────────────────────────────────────────────── */
-async function renderLocations(){
-  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const { data, error } = await sb.from("locations").select("*, parent:parent_id(name)").order("code");
-  if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
-  document.getElementById("content").innerHTML = `
-    <div class="panel">
-      <div class="ph"><h3>Locations (${(data||[]).length})</h3>${isManager()?`<button class="btn" onclick="navigate('locations-new')">+ New Location</button>`:''}</div>
-      <div class="pb">
-        ${(data||[]).length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Parent</th><th>Description</th><th></th></tr></thead><tbody>
-          ${data.map(l=>`<tr><td>${esc(l.code)}</td><td>${esc(l.name)}</td><td>${esc(l.parent?.name||"—")}</td><td>${esc(l.description||"—")}</td><td>${isManager()?`<button class="btn sec sm" onclick="navigate('locations-edit','${l.id}')">Edit</button>`:''}</td></tr>`).join("")}
-        </tbody></table>` : `<div class="empty">No locations yet (functional locations — independent of the physical asset, SAP-PM style).</div>`}
-      </div>
-    </div>`;
-}
-
-async function renderLocationForm(locId){
-  if(!isManager()){ document.getElementById("content").innerHTML = `<div class="empty">You don't have permission to manage locations.</div>`; return; }
-  document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: all }, locRes] = await Promise.all([
-    sb.from("locations").select("id,name"),
-    locId ? sb.from("locations").select("*").eq("id", locId).single() : Promise.resolve({data:null}),
-  ]);
-  const l = locRes.data || {};
-  document.getElementById("content").innerHTML = `
-    <form class="panel card" onsubmit="submitLocation(event, ${locId?`'${locId}'`:null})">
-      <div class="ph"><h3>${locId?"Edit":"New"} Location</h3></div>
-      <div class="pb" style="padding:18px">
-        <div class="frow2">
-          <div class="frow"><label>Code *</label><input id="l_code" required value="${esc(l.code||"")}"></div>
-          <div class="frow"><label>Name *</label><input id="l_name" required value="${esc(l.name||"")}"></div>
-        </div>
-        <div class="frow"><label>Parent Location</label>
-          <select id="l_parent"><option value="">— None —</option>${(all||[]).filter(x=>x.id!==locId).map(x=>`<option value="${x.id}" ${l.parent_id===x.id?"selected":""}>${esc(x.name)}</option>`).join("")}</select>
-        </div>
-        <div class="frow"><label>Description</label><textarea id="l_desc" rows="2">${esc(l.description||"")}</textarea></div>
-        <div class="ferr" id="l_err"></div>
-        <button class="btn" type="submit">Save Location</button>
-        <button class="btn sec" type="button" onclick="navigate('locations')" style="margin-left:8px">Cancel</button>
-      </div>
-    </form>`;
-}
-
-async function submitLocation(e, locId){
-  e.preventDefault();
-  const errEl = document.getElementById("l_err");
-  const payload = {
-    code: document.getElementById("l_code").value.trim(),
-    name: document.getElementById("l_name").value.trim(),
-    parent_id: document.getElementById("l_parent").value||null,
-    description: document.getElementById("l_desc").value.trim()||null,
-  };
-  const { error } = locId
-    ? await sb.from("locations").update(payload).eq("id", locId)
-    : await sb.from("locations").insert(payload);
-  if(error){ errEl.textContent = error.message; return; }
-  navigate("locations");
-}
-
 /* ── Reports ────────────────────────────────────────────────────── */
 async function renderReports(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
-  const [{ data: active }, { data: parts }, { data: costRows }] = await Promise.all([
+  const [{ data: active }, { data: costRows }] = await Promise.all([
     sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,detected_at,assets(name,asset_code)").not("status","in","(closed,cancelled)").order("detected_at"),
-    sb.from("spare_parts").select("*").order("stock_quantity"),
     sb.from("work_orders").select("total_cost,assets(name,asset_code)"),
   ]);
   const now = Date.now();
@@ -1988,7 +1531,6 @@ async function renderReports(){
     return Object.assign({}, w, { overdue: ageMs > limit, ageHours: ageMs/3600000 });
   });
   const overdue = rows.filter(r=>r.overdue);
-  const shortage = (parts||[]).filter(p=>Number(p.stock_quantity) <= Number(p.reorder_level||0));
 
   const costByAsset = {};
   (costRows||[]).forEach(r=>{
@@ -2007,12 +1549,6 @@ async function renderReports(){
     <div class="panel">
       <div class="ph"><h3>Active Work Orders (${rows.length})</h3></div>
       <div class="pb">${woTable(rows)}</div>
-    </div>
-    <div class="panel">
-      <div class="ph"><h3>Parts Shortage (${shortage.length})</h3></div>
-      <div class="pb">${shortage.length ? `<table><thead><tr><th>Code</th><th>Name</th><th>Stock</th><th>Reorder Level</th></tr></thead><tbody>
-        ${shortage.map(p=>`<tr><td>${esc(p.part_code)}</td><td>${esc(p.name)}</td><td>${p.stock_quantity}</td><td>${p.reorder_level}</td></tr>`).join("")}
-      </tbody></table>` : `<div class="empty">No parts below reorder level.</div>`}</div>
     </div>
     <div class="chart-box">
       <h4>Top 10 Assets by Maintenance Cost</h4>
