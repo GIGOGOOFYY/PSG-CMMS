@@ -189,6 +189,14 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   PM scheduler) that nightly notifies Store at day 3, Store + Maintenance Manager at day 7
   (overdue), and Store + Management at day 10 and every 5 days after (critical) for any
   requisition still open or partially fulfilled.
+- `0024_drop_inventory_tables.sql` — actually drops `spare_parts`, `vendors`,
+  `stock_transactions`, and `locations` (left in place by `0022`). Backfills
+  `work_order_parts.part_name` from the `spare_parts` catalog first for any row that
+  predates the free-text change, so older "parts used" history isn't lost, then drops
+  `work_order_parts.part_id` and `assets.location_id`. `v_spare_parts_eoq` (from `0014`)
+  is cascade-dropped along with `spare_parts`. This one is destructive — any data still
+  in those tables (parts catalog, vendor list, stock ledger, location tree) is gone
+  after running it.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -268,8 +276,8 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   makes MTTR/MTTA/MTTD/MTBF/Availability computable without guessing.
 - **PM Plans** — calendar, meter, or production-cycle triggered preventive maintenance.
 - **Parts used** — free-text log per work order (part name, quantity, unit cost); no inventory
-  catalog. The underlying `spare_parts` / `vendors` / `locations` tables from earlier migrations
-  still exist in the database (data preserved) but are no longer used by the app.
+  catalog. The old `spare_parts` / `vendors` / `locations` / `stock_transactions` tables were
+  dropped in migration `0024_drop_inventory_tables.sql`.
 - **Requisitions** — the Maintenance → Store procurement workflow: a header (`requisitions`) with
   free-text line items (`requisition_items`), fulfilled via an append-only receiving ledger
   (`requisition_receipts`) that rolls up into item/requisition status automatically, with a
@@ -378,10 +386,10 @@ because it would mean weeks of extra build for value PSG likely doesn't need yet
   criticality) — assets already carry a `criticality` field and work orders a `priority`, so
   this could be added later as a computed sort order without a schema change.
 - **Asset depreciation, condition monitoring, warranty tracking** — not built.
-- **EOQ/ROP inventory math** (economic order quantity / reorder point formulas), automated
-  purchase orders, multiple stock locations, part substitutes — inventory here is single-location
-  with a simple reorder-level flag.
-- **Batch work order closing**, vendor label printing, vendor cost-variance reports — not built.
+- **Inventory/parts catalog** — removed by choice (see `0022`/`0024`); parts used are now a
+  free-text log on the work order, and procurement runs through the Requisitions workflow
+  instead of EOQ/ROP math or a stock ledger.
+- **Batch work order closing** — not built.
 - No PDF export (CSV only).
 - No barcode/camera scanning of the QR code inside the app itself — it's a printable/scannable
   code, but scanning it just needs any QR reader app pointed at the asset code; there's no
