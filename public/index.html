@@ -1787,10 +1787,22 @@ async function renderRequisitions(){
   window.__reqCache = data||[];
   document.getElementById("content").innerHTML = `
     <div class="tabbar">
-      <button class="tabbtn ${reqTab==='all'?'active':''}" onclick="reqTab='all';renderReqBody()">All</button>
-      <button class="tabbtn ${reqTab==='store'?'active':''}" onclick="reqTab='store';renderReqBody()">Store Queue</button>
+      <button class="tabbtn ${reqTab==='all'?'active':''}" data-reqtab="all" onclick="switchReqTab('all')">All</button>
+      <button class="tabbtn ${reqTab==='store'?'active':''}" data-reqtab="store" onclick="switchReqTab('store')">Store Queue</button>
     </div>
     <div id="reqBody" style="padding-top:14px"></div>`;
+  renderReqBody();
+}
+
+// renderReqBody() only repaints #reqBody (it reuses the already-fetched
+// data instead of refetching), so switching tabs must also flip the
+// "active" class on the tab buttons here -- renderReqBody never touches
+// the tabbar itself, which is why the underline used to stay on "All".
+function switchReqTab(tab){
+  reqTab = tab;
+  document.querySelectorAll('#content .tabbar .tabbtn[data-reqtab]').forEach(btn=>{
+    btn.classList.toggle('active', btn.getAttribute('data-reqtab')===tab);
+  });
   renderReqBody();
 }
 
