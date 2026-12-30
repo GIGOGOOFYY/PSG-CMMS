@@ -209,6 +209,11 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   add/edit/delete control on it (enforced at each of those call sites in the app,
   not just at the nav level). Existing data maps straight across (`true` → `full`,
   `false` → `none`).
+- `0027_fix_requisition_reminder_cron.sql` — re-enables `pg_cron` and re-schedules
+  `check-requisition-reminders` (defined in `0023`). On this project the nightly
+  schedule from `0023` never actually took effect even though the function itself
+  worked correctly when called manually — this re-creates the schedule
+  idempotently and is safe to re-run.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
