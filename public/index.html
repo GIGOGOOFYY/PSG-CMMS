@@ -263,6 +263,11 @@ function isAdmin(){ return profile && ADMIN_ROLES.includes(profile.role); }
 // receipts) is the storekeeper's job, same as managers can step in for either.
 function canRaiseRequisition(){ return isManager() && canEditModule('requisitions'); }
 function canFulfillRequisitions(){ return profile && STORE_ROLES.includes(profile.role) && canEditModule('requisitions'); }
+// Editing/cancelling/deleting a requisition (not just logging what Store issued
+// against it) is restricted to Super Admin, Management, and Maintenance Manager —
+// storekeepers log issuances but cannot cancel line items, cancel the whole
+// requisition, or force-close it.
+function canManageRequisitions(){ return profile && ["super_admin","management","maintenance_manager"].includes(profile.role) && canEditModule('requisitions'); }
 
 /* ── Sidebar toggle (mobile) ────────────────────────────────────── */
 function toggleSidebar(force){
@@ -1981,7 +1986,7 @@ async function renderRequisitionDetail(){
   window.__currentReqItems = items||[];
 
   const canFulfill = canFulfillRequisitions();
-  const canClose = canFulfill || (isManager() && canEditModule('requisitions'));
+  const canClose = canManageRequisitions();
   const openish = ["open","partially_fulfilled"].includes(req.status);
 
   document.getElementById("content").innerHTML = `
@@ -2011,7 +2016,7 @@ async function renderRequisitionDetail(){
       </div>
 
       <div style="margin-top:14px">
-        ${openish && isManager() && canEditModule('requisitions') && req.status==='open' ? `<button class="btn danger" type="button" onclick="cancelRequisition()">Cancel Requisition</button>` : ''}
+        ${openish && canManageRequisitions() && req.status==='open' ? `<button class="btn danger" type="button" onclick="cancelRequisition()">Cancel Requisition</button>` : ''}
         ${openish && canClose ? `<button class="btn sec" type="button" onclick="forceCloseRequisition()" style="margin-left:8px">Force Close</button>` : ''}
         <button class="btn sec" type="button" onclick="navigate('requisitions')" style="margin-left:8px">Back</button>
       </div>
@@ -2021,7 +2026,7 @@ async function renderRequisitionDetail(){
   renderReqItemsBox(req, items||[], receiptsByItem, canFulfill, canClose, openish);
 }
 
-// Re-renders just the item table (e.g. to open/close the inline "Log Receipt"
+// Re-renders just the item table (e.g. to open/close the inline "Log Issuance"
 // form) without a full refetch/reload of the detail page.
 function rerenderReqItemsBox(){
   const s = window.__reqDetailState;
@@ -2048,14 +2053,14 @@ function renderReqItemsBox(req, items, receiptsByItem, canFulfill, canClose, ope
         <td>${badge(it.status)}</td>
         <td>${machineCell}</td>
         <td style="white-space:nowrap">
-          ${canAct?`<button class="btn sec sm" onclick="openReceiptForm('${it.id}')">Log Receipt</button>`:''}
+          ${canAct?`<button class="btn sec sm" onclick="openReceiptForm('${it.id}')">Log Issuance</button>`:''}
           ${canClose && openish && it.status!=='cancelled' && it.status!=='received'?` <button class="btn danger sm" onclick="cancelReqItem('${it.id}')">Cancel</button>`:''}
         </td>
       </tr>`;
-      const receiptRows = (receiptsByItem[it.id]||[]).map(r=>`<tr><td colspan="11" style="background:#f8f9fa;font-size:12px;color:var(--muted);padding:4px 10px 4px 24px">↳ received ${r.quantity} by ${esc(r.receiver?.full_name||"—")} on ${fmtDt(r.received_at)}${r.grn_no?` · D/No. ${esc(r.grn_no)}`:""}${r.note?` · ${esc(r.note)}`:""}</td></tr>`).join("");
+      const receiptRows = (receiptsByItem[it.id]||[]).map(r=>`<tr><td colspan="11" style="background:#f8f9fa;font-size:12px;color:var(--muted);padding:4px 10px 4px 24px">↳ issued ${r.quantity} by ${esc(r.receiver?.full_name||"—")} on ${fmtDt(r.received_at)}${r.grn_no?` · D/No. ${esc(r.grn_no)}`:""}${r.note?` · ${esc(r.note)}`:""}</td></tr>`).join("");
       const formRow = editingReqItemId===it.id ? `<tr><td colspan="11" style="background:#f3f6f9;padding:12px 18px">
         <div class="frow3">
-          <div class="frow"><label>Qty received</label><input id="rec_qty" type="number" step="0.01" min="0.01" value="${remaining||''}"></div>
+          <div class="frow"><label>Qty issued</label><input id="rec_qty" type="number" step="0.01" min="0.01" value="${remaining||''}"></div>
           <div class="frow"><label>D/No. (GRN, optional)</label><input id="rec_grn"></div>
           <div class="frow"><label>Note (optional)</label><input id="rec_note"></div>
         </div>
