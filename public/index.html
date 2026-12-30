@@ -149,8 +149,11 @@ form.card{padding:18px;max-width:680px}
 .ferr{color:var(--danger);font-size:12.5px;margin:10px 0}
 .empty{padding:28px;text-align:center;color:var(--muted);font-size:13px}
 .wo-detail,.asset-detail{padding:18px;max-width:900px}
-.wo-detail h2,.asset-detail h2{font-size:17px;margin-bottom:2px}
-.wo-detail .sub,.asset-detail .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+.wo-detail h2,.asset-detail h2,.req-detail h2{font-size:17px;margin-bottom:2px}
+.wo-detail .sub,.asset-detail .sub,.req-detail .sub{color:var(--muted);font-size:12.5px;margin-bottom:18px}
+/* Requisition detail has a wide items table (9 columns) — no max-width,
+   unlike wo-detail/asset-detail which are narrow single-column layouts. */
+.req-detail{padding:18px}
 .timeline{list-style:none;margin:18px 0}
 .timeline li{display:flex;align-items:center;gap:12px;padding:8px 0;border-bottom:1px dashed var(--line);font-size:13px}
 .timeline li .tlabel{flex:0 0 190px;color:var(--muted)}
@@ -1982,7 +1985,7 @@ async function renderRequisitionDetail(){
   const openish = ["open","partially_fulfilled"].includes(req.status);
 
   document.getElementById("content").innerHTML = `
-    <div class="panel wo-detail">
+    <div class="panel req-detail">
       <h2>${reqDisplayNo(req)}${req.pad_slip_no?` <span style="color:var(--muted);font-size:13px;font-weight:400">(${esc(req.requisition_no)})</span>`:''}</h2>
       <div class="sub">
         Raised ${fmtTsDateShort(req.raised_at)} by ${esc(req.raiser?.full_name||"—")}
