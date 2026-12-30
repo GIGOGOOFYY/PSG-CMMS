@@ -289,6 +289,14 @@ setInterval(()=>{
 
 function esc(s){ return String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c])); }
 function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString(); }catch(e){ return s; } }
+// Short date (no time) from a full timestamptz value, e.g. requisitions.raised_at.
+// fmtDateShort (below) is for plain date-only strings (log_date, pm due dates) and
+// breaks on a full ISO timestamp — don't reuse it for those.
+function fmtTsDateShort(s){
+  if(!s) return "—";
+  try{ return new Date(s).toLocaleDateString(undefined,{day:"2-digit",month:"short",year:"2-digit"}); }
+  catch(e){ return s; }
+}
 function fmtMoney(n){ if(n==null) return "—"; return Number(n).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}); }
 function badge(v){ return `<span class="badge b-${esc(v)}">${esc(String(v||"").replace(/_/g," "))}</span>`; }
 function timeAgo(s){
@@ -1758,7 +1766,7 @@ function reqItemsFraction(items){
 async function renderRequisitions(){
   document.getElementById("content").innerHTML = `<div class="empty">Loading…</div>`;
   const { data, error } = await sb.from("requisitions")
-    .select("*, raiser:raised_by(full_name), requisition_items(id,status,description,unit,qty_required,qty_issued,job_no_remarks)")
+    .select("*, raiser:raised_by(full_name), requisition_items(id,status,description,unit,qty_required,qty_issued,job_no_remarks,asset:asset_id(asset_code,name))")
     .order("raised_at", {ascending:false});
   if(error){ document.getElementById("content").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
   window.__reqCache = data||[];
@@ -1786,7 +1794,7 @@ function renderReqBody(){
       <div class="pb">${rows.length ? `<table><thead><tr><th>Req #</th><th>Date</th><th>Raised By</th><th>Items</th><th>Status</th><th>Age</th></tr></thead><tbody>
         ${rows.map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')">
           <td>${esc(r.requisition_no)}</td>
-          <td>${fmtDateShort ? fmtDateShort(r.raised_at) : esc((r.raised_at||"").slice(0,10))}</td>
+          <td>${fmtTsDateShort(r.raised_at)}</td>
           <td>${esc(r.raiser?.full_name||"—")}</td>
           <td>${reqItemsFraction(r.requisition_items)}</td>
           <td>${badge(r.status)}</td>
@@ -1807,21 +1815,22 @@ function renderReqStoreQueue(box, data){
       const remaining = Math.max(0, Number(it.qty_required||0) - Number(it.qty_issued||0));
       lines.push({ reqId: r.id, requisition_no: r.requisition_no, raised_at: r.raised_at,
         description: it.description, unit: it.unit, remaining, status: it.status,
-        remarks: it.job_no_remarks });
+        remarks: it.job_no_remarks, asset: it.asset });
     });
   });
   lines.sort((a,b)=>new Date(a.raised_at)-new Date(b.raised_at));
   box.innerHTML = `
     <div class="panel">
       <div class="ph"><h3>Store Queue — pending items, oldest first (${lines.length})</h3></div>
-      <div class="pb">${lines.length ? `<table><thead><tr><th>Date</th><th>Req #</th><th>Details</th><th>Qty</th><th>Delay</th><th>Remarks</th></tr></thead><tbody>
+      <div class="pb">${lines.length ? `<table><thead><tr><th>Date</th><th>Req #</th><th>Details</th><th>Qty</th><th>Delay</th><th>Remarks</th><th>Machine</th></tr></thead><tbody>
         ${lines.map(l=>`<tr class="rowlink" onclick="navigate('requisition-detail','${l.reqId}')">
-          <td>${fmtDateShort ? fmtDateShort(l.raised_at) : esc((l.raised_at||"").slice(0,10))}</td>
+          <td>${fmtTsDateShort(l.raised_at)}</td>
           <td>${esc(l.requisition_no)}</td>
           <td>${esc(l.description)}</td>
           <td>${l.remaining}${l.unit?` ${esc(l.unit)}`:""}</td>
           <td>${reqAgeChip(l.raised_at, "open")}${l.status==="partial"?` <span style="color:var(--muted);font-size:11px">(partial)</span>`:""}</td>
           <td>${esc(l.remarks||"—")}</td>
+          <td>${l.asset?esc(l.asset.asset_code):"—"}</td>
         </tr>`).join("")}
       </tbody></table>` : `<div class="empty">Nothing pending — Store is on top of it.</div>`}</div>
     </div>`;
@@ -1969,7 +1978,7 @@ async function renderRequisitionDetail(){
     <div class="panel wo-detail">
       <h2>${esc(req.requisition_no)}</h2>
       <div class="sub">
-        Raised ${fmtDt(req.raised_at)} by ${esc(req.raiser?.full_name||"—")}
+        Raised ${fmtTsDateShort(req.raised_at)} by ${esc(req.raiser?.full_name||"—")}
         ${req.order_no?` · Order No. ${esc(req.order_no)}`:""}
         ${req.psg_ref?` · PSG ${esc(req.psg_ref)}`:""}
         ${req.pad_slip_no?` · Pad/Slip No. ${esc(req.pad_slip_no)}`:""}
@@ -2014,22 +2023,28 @@ function rerenderReqItemsBox(){
 function renderReqItemsBox(req, items, receiptsByItem, canFulfill, canClose, openish){
   const box = document.getElementById("reqItemsBox");
   if(!box) return;
-  box.innerHTML = `<table><thead><tr><th>#</th><th>Code</th><th>Description</th><th>Unit</th><th>Req.</th><th>Issued</th><th>Remaining</th><th>Status</th><th>Linked</th><th></th></tr></thead><tbody>
+  // Column order follows the paper Material Requisition Slip (S.No / Code /
+  // Material Description / Unit / Qty Required / Qty Issued / Remarks-Job No.),
+  // with Remaining + Status as digital additions right after, and Machine
+  // appended at the end.
+  box.innerHTML = `<table><thead><tr><th>#</th><th>Code</th><th>Description</th><th>Unit</th><th>Req.</th><th>Issued</th><th>Remaining</th><th>Remarks / Job No.</th><th>Status</th><th>Machine</th><th></th></tr></thead><tbody>
     ${items.map(it=>{
       const remaining = Math.max(0, Number(it.qty_required) - Number(it.qty_issued));
       const canAct = canFulfill && openish && !["received","cancelled"].includes(it.status);
+      const machineCell = it.asset ? `${esc(it.asset.asset_code)}${it.asset.name?` <span style="color:var(--muted);font-size:11.5px">(${esc(it.asset.name)})</span>`:""}` : "—";
       const row = `<tr>
         <td>${it.line_no}</td><td>${esc(it.code||"—")}</td><td>${esc(it.description)}</td><td>${esc(it.unit||"—")}</td>
         <td>${it.qty_required}</td><td>${it.qty_issued}</td><td>${remaining}</td>
+        <td>${esc(it.job_no_remarks||"—")}${it.wo?` <span style="color:var(--muted);font-size:11.5px">(WO ${esc(it.wo.wo_number)})</span>`:""}</td>
         <td>${badge(it.status)}</td>
-        <td>${[it.asset?`${esc(it.asset.asset_code)}`:"", it.wo?`${esc(it.wo.wo_number)}`:""].filter(Boolean).join(" / ")||"—"}</td>
+        <td>${machineCell}</td>
         <td style="white-space:nowrap">
           ${canAct?`<button class="btn sec sm" onclick="openReceiptForm('${it.id}')">Log Receipt</button>`:''}
           ${canClose && openish && it.status!=='cancelled' && it.status!=='received'?` <button class="btn danger sm" onclick="cancelReqItem('${it.id}')">Cancel</button>`:''}
         </td>
       </tr>`;
-      const receiptRows = (receiptsByItem[it.id]||[]).map(r=>`<tr><td colspan="10" style="background:#f8f9fa;font-size:12px;color:var(--muted);padding:4px 10px 4px 24px">↳ received ${r.quantity} by ${esc(r.receiver?.full_name||"—")} on ${fmtDt(r.received_at)}${r.grn_no?` · D/No. ${esc(r.grn_no)}`:""}${r.note?` · ${esc(r.note)}`:""}</td></tr>`).join("");
-      const formRow = editingReqItemId===it.id ? `<tr><td colspan="10" style="background:#f3f6f9;padding:12px 18px">
+      const receiptRows = (receiptsByItem[it.id]||[]).map(r=>`<tr><td colspan="11" style="background:#f8f9fa;font-size:12px;color:var(--muted);padding:4px 10px 4px 24px">↳ received ${r.quantity} by ${esc(r.receiver?.full_name||"—")} on ${fmtDt(r.received_at)}${r.grn_no?` · D/No. ${esc(r.grn_no)}`:""}${r.note?` · ${esc(r.note)}`:""}</td></tr>`).join("");
+      const formRow = editingReqItemId===it.id ? `<tr><td colspan="11" style="background:#f3f6f9;padding:12px 18px">
         <div class="frow3">
           <div class="frow"><label>Qty received</label><input id="rec_qty" type="number" step="0.01" min="0.01" value="${remaining||''}"></div>
           <div class="frow"><label>D/No. (GRN, optional)</label><input id="rec_grn"></div>
