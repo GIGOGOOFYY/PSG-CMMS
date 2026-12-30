@@ -292,6 +292,13 @@ function fmtDt(s){ if(!s) return "—"; try{ return new Date(s).toLocaleString()
 // Short date (no time) from a full timestamptz value, e.g. requisitions.raised_at.
 // fmtDateShort (below) is for plain date-only strings (log_date, pm due dates) and
 // breaks on a full ISO timestamp — don't reuse it for those.
+// Store knows requisitions by the number written on the physical pad slip
+// (e.g. "5590"), not the app's internal RQ-2026-00001 code, so that's what
+// list/detail views lead with. Falls back to the app number if no pad
+// number was recorded (e.g. for a requisition raised directly in the app).
+function reqDisplayNo(r){
+  return r.pad_slip_no ? esc(r.pad_slip_no) : esc(r.requisition_no);
+}
 function fmtTsDateShort(s){
   if(!s) return "—";
   try{ return new Date(s).toLocaleDateString(undefined,{day:"2-digit",month:"short",year:"2-digit"}); }
@@ -614,7 +621,7 @@ async function renderDashboard(){
     sb.from("utility_power_log").select("*").order("log_date",{ascending:false}).limit(400),
     sb.from("v_utility_ke_monthly").select("*").order("month"),
     sb.from("v_utility_solar_monthly").select("*").order("month"),
-    sb.from("requisitions").select("id,requisition_no,raised_at,status").in("status",["open","partially_fulfilled"]).order("raised_at"),
+    sb.from("requisitions").select("id,requisition_no,pad_slip_no,raised_at,status").in("status",["open","partially_fulfilled"]).order("raised_at"),
   ]);
   window.__utilAirRows = utilAirRows||[];
   window.__utilWaterRows = utilWaterRows||[];
@@ -667,7 +674,7 @@ async function renderDashboard(){
       return `<div class="panel">
         <div class="ph"><h3>Requisitions Needing Attention (${aging.length})</h3><button class="btn sec" onclick="navigate('requisitions')">Open Requisitions →</button></div>
         <div class="pb">${aging.length ? `<table><thead><tr><th>Req #</th><th>Age</th><th>Status</th></tr></thead><tbody>
-          ${aging.slice(0,10).map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')"><td>${esc(r.requisition_no)}</td><td>${reqAgeChip(r.raised_at, r.status)}</td><td>${badge(r.status)}</td></tr>`).join("")}
+          ${aging.slice(0,10).map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')"><td>${reqDisplayNo(r)}</td><td>${reqAgeChip(r.raised_at, r.status)}</td><td>${badge(r.status)}</td></tr>`).join("")}
         </tbody></table>` : `<div class="empty">Nothing aging past 3 days — Store is on top of it.</div>`}</div>
       </div>`;
     })()}
@@ -1793,7 +1800,7 @@ function renderReqBody(){
       <div class="ph"><h3>Requisitions (${rows.length})</h3>${canRaiseRequisition()?`<button class="btn" onclick="navigate('requisitions-new')">+ New Requisition</button>`:''}</div>
       <div class="pb">${rows.length ? `<table><thead><tr><th>Req #</th><th>Date</th><th>Raised By</th><th>Items</th><th>Status</th><th>Age</th></tr></thead><tbody>
         ${rows.map(r=>`<tr class="rowlink" onclick="navigate('requisition-detail','${r.id}')">
-          <td>${esc(r.requisition_no)}</td>
+          <td>${reqDisplayNo(r)}</td>
           <td>${fmtTsDateShort(r.raised_at)}</td>
           <td>${esc(r.raiser?.full_name||"—")}</td>
           <td>${reqItemsFraction(r.requisition_items)}</td>
@@ -1813,7 +1820,7 @@ function renderReqStoreQueue(box, data){
     (r.requisition_items||[]).forEach(it=>{
       if(it.status==="received" || it.status==="cancelled") return;
       const remaining = Math.max(0, Number(it.qty_required||0) - Number(it.qty_issued||0));
-      lines.push({ reqId: r.id, requisition_no: r.requisition_no, raised_at: r.raised_at,
+      lines.push({ reqId: r.id, requisition_no: r.requisition_no, pad_slip_no: r.pad_slip_no, raised_at: r.raised_at,
         description: it.description, unit: it.unit, remaining, status: it.status,
         remarks: it.job_no_remarks, asset: it.asset });
     });
@@ -1825,7 +1832,7 @@ function renderReqStoreQueue(box, data){
       <div class="pb">${lines.length ? `<table><thead><tr><th>Date</th><th>Req #</th><th>Details</th><th>Qty</th><th>Delay</th><th>Remarks</th><th>Machine</th></tr></thead><tbody>
         ${lines.map(l=>`<tr class="rowlink" onclick="navigate('requisition-detail','${l.reqId}')">
           <td>${fmtTsDateShort(l.raised_at)}</td>
-          <td>${esc(l.requisition_no)}</td>
+          <td>${reqDisplayNo(l)}</td>
           <td>${esc(l.description)}</td>
           <td>${l.remaining}${l.unit?` ${esc(l.unit)}`:""}</td>
           <td>${reqAgeChip(l.raised_at, "open")}${l.status==="partial"?` <span style="color:var(--muted);font-size:11px">(partial)</span>`:""}</td>
@@ -1976,12 +1983,11 @@ async function renderRequisitionDetail(){
 
   document.getElementById("content").innerHTML = `
     <div class="panel wo-detail">
-      <h2>${esc(req.requisition_no)}</h2>
+      <h2>${reqDisplayNo(req)}${req.pad_slip_no?` <span style="color:var(--muted);font-size:13px;font-weight:400">(${esc(req.requisition_no)})</span>`:''}</h2>
       <div class="sub">
         Raised ${fmtTsDateShort(req.raised_at)} by ${esc(req.raiser?.full_name||"—")}
         ${req.order_no?` · Order No. ${esc(req.order_no)}`:""}
         ${req.psg_ref?` · PSG ${esc(req.psg_ref)}`:""}
-        ${req.pad_slip_no?` · Pad/Slip No. ${esc(req.pad_slip_no)}`:""}
       </div>
       <div>${badge(req.status)} ${openish?reqAgeChip(req.raised_at, req.status)+' old':''}</div>
       ${req.close_reason?`<div class="sub" style="margin-top:6px">Closed: ${esc(req.close_reason)}</div>`:""}
