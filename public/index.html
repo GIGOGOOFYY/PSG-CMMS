@@ -2948,6 +2948,64 @@ function renderUtilPowerForm(canWrite){
     </form>`;
 }
 
+// Meter-reading pairs checked for a typo'd/transposed-digit entry (e.g. a
+// missing or extra zero) by comparing the day's implied consumption against
+// recent history, before the value ever reaches the chart or a manager.
+const UTIL_POWER_DELTA_FIELDS = [
+  { label:"Pressing Machine", k830:"pressing_830", k1730:"pressing_1730" },
+  { label:"Tempering Machine", k830:"tempering_machine_830", k1730:"tempering_machine_1730" },
+  { label:"Tempering Blower", k830:"tempering_blower_830", k1730:"tempering_blower_1730" },
+  { label:"Autoclave", k830:"autoclave_830", k1730:"autoclave_1730" },
+  { label:"KE Main", k830:"ke_main_830", k1730:"ke_main_1730" },
+  { label:"GA-30", k830:"ga30_830", k1730:"ga30_1730" },
+  { label:"GA-30 (Autoclave)", k830:"ga30_autoclave_start", k1730:"ga30_autoclave_end" },
+];
+const UTIL_POWER_VALUE_FIELDS = [
+  { label:"Solis Inverter 01", key:"solis1_gen" }, { label:"Solis Inverter 02", key:"solis2_gen" },
+  { label:"Solis Inverter 03", key:"solis3_gen" }, { label:"Solis Inverter 04", key:"solis4_gen" },
+  { label:"Solis Inverter 05", key:"solis5_gen" },
+];
+function median(nums){
+  const a = nums.slice().sort((x,y)=>x-y);
+  const n = a.length;
+  if(!n) return null;
+  const mid = Math.floor(n/2);
+  return n%2 ? a[mid] : (a[mid-1]+a[mid])/2;
+}
+// Returns plain-English warnings for anything in payload that's wildly out
+// of line (>3x or <1/3x) with the last 14 logged days for that same meter.
+// Needs at least 3 prior days of history for a field before it'll judge it,
+// so this stays quiet for genuinely new/rare channels.
+function utilPowerAnomalies(payload){
+  const RATIO = 3;
+  const history = (window.__utilPowerRows||[]).filter(r=>r.log_date !== payload.log_date).slice(0, 14);
+  const warnings = [];
+  UTIL_POWER_DELTA_FIELDS.forEach(({label, k830, k1730})=>{
+    const a = payload[k830], b = payload[k1730];
+    if(a==null || b==null) return;
+    const delta = b - a;
+    if(delta < 0){ warnings.push(`${label}: the later reading (${b}) is lower than the earlier one (${a}) — a meter can't run backward.`); return; }
+    const histDeltas = history
+      .map(r => (r[k1730]!=null && r[k830]!=null) ? (r[k1730]-r[k830]) : null)
+      .filter(d => d!=null && d>=0);
+    if(histDeltas.length < 3) return;
+    const typical = median(histDeltas);
+    if(typical <= 1) return;
+    if(delta > typical*RATIO) warnings.push(`${label}: today implies ${delta.toFixed(2)} used, vs a recent typical day of ~${typical.toFixed(2)} (${(delta/typical).toFixed(1)}x higher) — check for a mistyped digit.`);
+    else if(delta < typical/RATIO) warnings.push(`${label}: today implies only ${delta.toFixed(2)} used, vs a recent typical day of ~${typical.toFixed(2)} — check a reading wasn't missed or mistyped.`);
+  });
+  UTIL_POWER_VALUE_FIELDS.forEach(({label, key})=>{
+    const v = payload[key];
+    if(v==null) return;
+    const hist = history.map(r=>r[key]).filter(x=>x!=null && x>=0);
+    if(hist.length < 3) return;
+    const typical = median(hist);
+    if(typical <= 1) return;
+    if(v > typical*RATIO) warnings.push(`${label}: ${v} kWh vs a recent typical day of ~${typical.toFixed(0)} (${(v/typical).toFixed(1)}x higher) — check for a mistyped digit.`);
+  });
+  return warnings;
+}
+
 async function saveUtilPower(e){
   e.preventDefault();
   const errEl = document.getElementById("up_err");
@@ -2964,6 +3022,14 @@ async function saveUtilPower(e){
     ga30_autoclave_start:num("up_ga30ac_s"), ga30_autoclave_end:num("up_ga30ac_e"),
     solis1_gen:num("up_s1"), solis2_gen:num("up_s2"), solis3_gen:num("up_s3"), solis4_gen:num("up_s4"), solis5_gen:num("up_s5"),
   };
+  errEl.textContent = "";
+  const warnings = utilPowerAnomalies(payload);
+  if(warnings.length){
+    const proceed = confirm(
+      `This entry looks unusual compared to recent days:\n\n${warnings.map(w=>"• "+w).join("\n")}\n\nDouble-check the meter readings for a typo before saving.\n\nSave anyway?`
+    );
+    if(!proceed) return;
+  }
   const { error } = await sb.from("utility_power_log").upsert(payload, { onConflict:"log_date" });
   if(error){ errEl.textContent = error.message; return; }
   renderUtilPower();
