@@ -214,6 +214,18 @@ in the Supabase SQL Editor (no Supabase CLI/MCP automation is used against this 
   schedule from `0023` never actually took effect even though the function itself
   worked correctly when called manually — this re-creates the schedule
   idempotently and is safe to re-run.
+- `0028_ke_billing.sql` — adds `utility_ke_bills` (one row per calendar month:
+  KE units charged, bill amount, PF penalty) and `v_utility_ke_billing_monthly`,
+  which joins it against the existing daily Power Meter log to also surface
+  PSG's own measured LT units, solar units, PSG total units, and the
+  units-difference (billed − measured) that used to be tracked by hand in
+  Excel. PSG's measured figures are computed live from `utility_power_log`
+  once a full month of daily readings exists; `psg_lt_units_override` /
+  `solar_units_override` cover any month with no (complete) daily log to
+  compute from. Backfilled with the user's full KE billing history
+  (Jan 2024 – Nov 2026). New "KE Billing" tab under Utility Logs (entry
+  restricted to managers, not the Utility Technician), plus a Billed vs
+  Measured chart on both that tab and the Dashboard.
 
 Run them in order, once each, in the Supabase SQL Editor.
 
@@ -374,6 +386,13 @@ https://psg-cmms.pages.dev within a minute or two. Nothing else to run.
   the app shows; it doesn't change what a role can read or write in the database (that's
   still governed by row-level security) — see migrations `0025_module_access.sql` /
   `0026_module_access_levels.sql`.
+- **KE Billing** (Utility Logs tab) — one row per month for what K-Electric actually
+  billed (units charged, amount, PF penalty), shown next to what PSG's own meters
+  measured that month (auto-calculated from the daily Power Meter log — see
+  `0028_ke_billing.sql`) with the billed-vs-measured "Units Difference" the user
+  previously tracked by hand in Excel. Entry is restricted to managers. A "Billed vs
+  Measured" chart appears on this tab and on the Dashboard, with the latest month's
+  difference and PF penalty called out.
 - **Extra KPIs on the dashboard** — Planned Maintenance % (PM work orders ÷ all work orders, by
   count), PM Completion Rate (PM work orders that reached closed/completed), and Repeat
   Breakdown Rate (share of assets with 2+ corrective/emergency work orders). These are

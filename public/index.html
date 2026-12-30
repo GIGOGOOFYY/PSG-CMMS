@@ -618,6 +618,7 @@ async function renderDashboard(){
   const [
     { data: openWOs }, { data: kpis }, { data: assets }, { data: allWOs },
     { data: utilAirRows }, { data: utilWaterRows }, { data: utilPowerRows }, { data: keMonthly }, { data: solarMonthly },
+    { data: keBilling },
     { data: openReqs },
   ] = await Promise.all([
     sb.from("work_orders").select("id,status").not("status","in","(closed,cancelled)"),
@@ -629,6 +630,7 @@ async function renderDashboard(){
     sb.from("utility_power_log").select("*").order("log_date",{ascending:false}).limit(400),
     sb.from("v_utility_ke_monthly").select("*").order("month"),
     sb.from("v_utility_solar_monthly").select("*").order("month"),
+    sb.from("v_utility_ke_billing_monthly").select("*").order("month"),
     sb.from("requisitions").select("id,requisition_no,pad_slip_no,raised_at,status").in("status",["open","partially_fulfilled"]).order("raised_at"),
   ]);
   window.__utilAirRows = utilAirRows||[];
@@ -636,6 +638,7 @@ async function renderDashboard(){
   window.__utilPowerRows = utilPowerRows||[];
   window.__utilKeMonthly = keMonthly||[];
   window.__utilSolarMonthly = solarMonthly||[];
+  window.__utilKeBills = keBilling||[];
   const breakdowns = (openWOs||[]).length;
   const downAssets = (assets||[]).filter(a=>a.status==="down").length;
   const totalAssets = (assets||[]).length;
@@ -700,13 +703,23 @@ async function renderDashboard(){
     </div>
     <div class="chart-box" style="margin-bottom:22px"><h4>KE Consumption — Day / Night (kWh per month)</h4><div class="cwrap"><canvas id="chKeMonthly"></canvas></div></div>
     <div class="chart-box" style="margin-bottom:22px"><h4>Solis Inverters Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolisMonthly"></canvas></div></div>
-    <div class="chart-box" style="margin-bottom:22px"><h4>Solar Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolarMonthly"></canvas></div></div>`;
+    <div class="chart-box" style="margin-bottom:22px"><h4>Solar Generation (kWh per month)</h4><div class="cwrap"><canvas id="chSolarMonthly"></canvas></div></div>
+    ${(function(){
+      const kb = (window.__utilKeBills||[]).slice().sort((a,b)=>String(a.month).localeCompare(String(b.month)));
+      const latest = kb.length ? kb[kb.length-1] : null;
+      return `<div class="chart-box" style="margin-bottom:22px">
+        <h4>KE Billing — Billed vs Measured (units per month)</h4>
+        ${latest ? `<div class="sub" style="margin-bottom:8px">Latest bill (${monthLabel(latest.month)}): KE charged <b>${Math.round(latest.ke_units_charged).toLocaleString()}</b> units vs PSG measured <b>${Math.round(latest.psg_lt_units).toLocaleString()}</b> units — difference <b style="color:${latest.units_difference>0?'var(--danger)':'var(--green)'}">${Math.round(latest.units_difference).toLocaleString()}</b>${latest.pf_penalty?` · PF penalty Rs. ${Number(latest.pf_penalty).toLocaleString()}`:''}</div>` : ''}
+        <div class="cwrap"><canvas id="chKeBilling"></canvas></div>
+      </div>`;
+    })()}`;
 
   drawBar("chWoStatus", countBy(wos, "status"));
   drawPie("chAssetStatus", countBy(assets||[], "status"));
   drawUtilAirCharts();
   drawUtilWaterCharts();
   drawUtilPowerCharts();
+  drawUtilKeBillingChart();
 
   const { data: recent } = await sb.from("work_orders").select("id,wo_number,title,status,priority,work_type,created_at,assets(name)").order("created_at",{ascending:false}).limit(10);
   document.getElementById("recentWoBox").innerHTML = woTable(recent||[]);
@@ -2604,11 +2617,13 @@ async function renderUtilityLogs(){
       <button class="tabbtn ${utilTab==='air'?'active':''}" onclick="utilTab='air';renderUtilityLogs()">Air Compressors</button>
       <button class="tabbtn ${utilTab==='water'?'active':''}" onclick="utilTab='water';renderUtilityLogs()">Water Plant</button>
       <button class="tabbtn ${utilTab==='power'?'active':''}" onclick="utilTab='power';renderUtilityLogs()">Power Meter</button>
+      <button class="tabbtn ${utilTab==='ke_billing'?'active':''}" onclick="utilTab='ke_billing';renderUtilityLogs()">KE Billing</button>
     </div>
     <div id="utilBody" style="padding-top:14px"><div class="empty">Loading…</div></div>`;
   if(utilTab==="air") await renderUtilAir();
   else if(utilTab==="water") await renderUtilWater();
-  else await renderUtilPower();
+  else if(utilTab==="power") await renderUtilPower();
+  else await renderUtilKeBilling();
 }
 
 /* -- Air Compressors & Air Vessels -- */
@@ -3097,6 +3112,118 @@ function drawUtilPowerCharts(){
       datasets:[{ label:"Solar Generation (kWh)", data: solar.map(r=>Math.round(r.solar_total_kwh)), backgroundColor:"#1f9d5b" }]
       }, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{display:false}}, scales:{ y:{ beginAtZero:true } } } });
   }
+}
+
+/* -- KE Billing (billed vs measured) -- */
+let keBillMonth = ""; // "YYYY-MM-01" -- the month currently shown/edited in the form
+// Billing entry is restricted to managers (not the Utility Technician, who
+// logs day-to-day meter readings) -- matches the ke_bills_write_manager_or_above
+// RLS policy in 0028_ke_billing.sql.
+function canManageKeBilling(){ return isManager() && canEditModule('utility-logs'); }
+
+async function renderUtilKeBilling(){
+  if(!keBillMonth) keBillMonth = todayStr().slice(0,7)+"-01";
+  const [{ data: raw, error }, { data: view }] = await Promise.all([
+    sb.from("utility_ke_bills").select("*").order("bill_month",{ascending:false}),
+    sb.from("v_utility_ke_billing_monthly").select("*").order("month",{ascending:false}),
+  ]);
+  if(error){ document.getElementById("utilBody").innerHTML = `<div class="ferr">${esc(error.message)}</div>`; return; }
+  window.__utilKeBillsRaw = raw||[];
+  window.__utilKeBills = view||[];
+  const canWrite = canManageKeBilling();
+  document.getElementById("utilBody").innerHTML = `
+    <div class="panel">
+      <div class="ph"><h3>KE Monthly Billing — Billed vs Measured</h3></div>
+      <div class="pb" id="keBillFormBox"></div>
+      <div class="pb" style="overflow-x:auto" id="keBillTableBox"></div>
+    </div>
+    <div class="chart-box" style="margin-bottom:22px"><h4>KE Units — Billed vs Measured (per month)</h4><div class="cwrap"><canvas id="chKeBilling"></canvas></div></div>`;
+  renderUtilKeBillingForm(canWrite);
+  renderUtilKeBillingTable();
+  drawUtilKeBillingChart();
+}
+
+function renderUtilKeBillingForm(canWrite){
+  const box = document.getElementById("keBillFormBox");
+  if(!canWrite){ box.innerHTML = `<div class="sub">Only Super Admin, Management, Maintenance Manager and Maintenance Supervisor can enter KE bills.</div>`; return; }
+  const existing = (window.__utilKeBillsRaw||[]).find(r=>r.bill_month===keBillMonth) || null;
+  const v = k => (existing && existing[k]!=null) ? existing[k] : "";
+  box.innerHTML = `
+    <form class="card" style="max-width:100%" onsubmit="saveUtilKeBilling(event)">
+      <div class="frow3">
+        <div class="frow"><label>Bill Month</label><input type="month" id="kb_month" value="${keBillMonth.slice(0,7)}" onchange="keBillMonth=this.value+'-01';renderUtilKeBillingForm(true)"></div>
+        <div class="frow"><label>KE Units Charged</label><input type="number" step="1" id="kb_units" value="${v('ke_units_charged')}"></div>
+        <div class="frow"><label>Bill Amount (Rs.)</label><input type="number" step="0.01" id="kb_amount" value="${v('amount')}"></div>
+      </div>
+      <div class="frow3">
+        <div class="frow"><label>PF Penalty (Rs., optional)</label><input type="number" step="0.01" id="kb_pf" value="${v('pf_penalty')}"></div>
+        <div class="frow"><label>PSG LT Units — override (optional)</label><input type="number" step="1" id="kb_lt_ovr" value="${v('psg_lt_units_override')}"></div>
+        <div class="frow"><label>Solar Units — override (optional)</label><input type="number" step="1" id="kb_solar_ovr" value="${v('solar_units_override')}"></div>
+      </div>
+      <div class="sub" style="margin:4px 0 10px">PSG LT Units and Solar Units are calculated automatically from that month's daily Power Meter log. Only fill in the overrides above for a month with no complete daily log to calculate from (e.g. historical months) — leave them blank once a full month of daily readings exists and the app works it out on its own.</div>
+      <div class="ferr" id="kb_err"></div>
+      <button class="btn" type="submit">Save ${existing?'Changes':'Entry'}</button>
+    </form>`;
+}
+
+async function saveUtilKeBilling(e){
+  e.preventDefault();
+  const errEl = document.getElementById("kb_err");
+  if(!canManageKeBilling()){ errEl.textContent = "You don't have permission to enter KE bills."; return; }
+  const num = id => { const el=document.getElementById(id); return el.value===""?null:Number(el.value); };
+  const units = num("kb_units"), amount = num("kb_amount");
+  if(units==null || amount==null){ errEl.textContent = "KE Units Charged and Bill Amount are required."; return; }
+  const payload = {
+    bill_month: keBillMonth,
+    ke_units_charged: units,
+    amount: amount,
+    pf_penalty: num("kb_pf"),
+    psg_lt_units_override: num("kb_lt_ovr"),
+    solar_units_override: num("kb_solar_ovr"),
+  };
+  const { error } = await sb.from("utility_ke_bills").upsert(payload, { onConflict:"bill_month" });
+  if(error){ errEl.textContent = error.message; return; }
+  renderUtilKeBilling();
+}
+
+function renderUtilKeBillingTable(){
+  const box = document.getElementById("keBillTableBox");
+  const rows = window.__utilKeBills||[];
+  if(!rows.length){ box.innerHTML = `<div class="empty">No KE bills entered yet.</div>`; return; }
+  const canWrite = canManageKeBilling();
+  const n = x => x==null ? "—" : Math.round(x).toLocaleString();
+  const money = x => x==null ? "—" : Number(x).toLocaleString(undefined,{maximumFractionDigits:0});
+  box.innerHTML = `<table><thead><tr>
+      <th>Month</th><th>KE Units Charged</th><th>PSG LT Units</th><th>Amount (Rs.)</th><th>PF Penalty (Rs.)</th>
+      <th>Solar Units</th><th>PSG Total Units</th><th>Units Difference</th>${canWrite?'<th></th>':''}
+    </tr></thead><tbody>
+      ${rows.map(r=>`<tr>
+        <td>${monthLabel(r.month)}</td>
+        <td>${n(r.ke_units_charged)}</td>
+        <td>${n(r.psg_lt_units)}</td>
+        <td>${money(r.amount)}</td>
+        <td>${r.pf_penalty!=null?money(r.pf_penalty):"—"}</td>
+        <td>${n(r.solar_units)}</td>
+        <td>${n(r.psg_total_units)}</td>
+        <td><b style="color:${r.units_difference>0?'var(--danger)':'var(--green)'}">${n(r.units_difference)}</b></td>
+        ${canWrite?`<td><button class="btn sec sm" type="button" onclick="keBillMonth='${r.month}';renderUtilKeBillingForm(true);window.scrollTo(0,0)">Edit</button></td>`:''}
+      </tr>`).join("")}
+    </tbody></table>`;
+}
+
+// Reused as-is on the Dashboard (same canvas id, same cached data).
+function drawUtilKeBillingChart(){
+  const rows = (window.__utilKeBills||[]).slice().sort((a,b)=>String(a.month).localeCompare(String(b.month)));
+  const ctx = document.getElementById("chKeBilling");
+  if(!ctx) return;
+  if(dashCharts["chKeBilling"]) dashCharts["chKeBilling"].destroy();
+  if(!rows.length){ ctx.parentElement.innerHTML = `<div class="empty">No KE bills entered yet.</div>`; return; }
+  dashCharts["chKeBilling"] = new Chart(ctx, { type:"bar", data:{
+    labels: rows.map(r=>monthLabel(r.month)),
+    datasets:[
+      { label:"KE Units Charged", data: rows.map(r=>Math.round(r.ke_units_charged)), backgroundColor:"#e5484d" },
+      { label:"PSG LT Units (measured)", data: rows.map(r=>Math.round(r.psg_lt_units)), backgroundColor:"#2fa8c9" },
+    ]}, options:{ responsive:true, maintainAspectRatio:false, plugins:{legend:{position:"bottom"}}, scales:{ y:{ beginAtZero:true } } } });
 }
 
 (async function init(){
